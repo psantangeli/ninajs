@@ -1,0 +1,366 @@
+[
+{
+"name": "AboveHorizonCondition",
+"label": "Loop while Altitude Above Horizon"
+},
+{
+"name": "AltitudeCondition",
+"label": "Loop until Altitude Below"
+},
+{
+"name": "LoopCondition",
+"label": "Loop For Iterations"
+},
+{
+"name": "MoonAltitudeCondition",
+"label": "Loop until Moon Altitude"
+},
+{
+"name": "MoonIlluminationCondition",
+"label": "Moon Illumination"
+},
+{
+"name": "SafetyMonitorCondition",
+"label": "Loop while safe"
+},
+{
+"name": "LoopWhileUnsafe",
+"label": "Loop while unsafe"
+},
+{
+"name": "SunAltitudeCondition",
+"label": "Loop until Sun Altitude"
+},
+{
+"name": "TimeCondition",
+"label": "Loop Until Time"
+},
+{
+"name": "TimeSpanCondition",
+"label": "Loop for Time Span"
+},
+{
+"name": "DeepSkyObjectContainer",
+"label": "Deep Sky Object Instruction Set"
+},
+{
+"name": "EndAreaContainer",
+"label": "End"
+},
+{
+"name": "ParallelContainer",
+"label": "Parallel Instruction Set"
+},
+{
+"name": "SequenceRootContainer",
+"label": "Sequence"
+},
+{
+"name": "SequentialContainer",
+"label": "Sequential Instruction Set"
+},
+{
+"name": "StartAreaContainer",
+"label": "Start"
+},
+{
+"name": "TargetAreaContainer",
+"label": "Targets"
+},
+{
+"name": "RunAutofocus",
+"label": "Run Autofocus"
+},
+{
+"name": "CoolCamera",
+"label": "Cool Camera"
+},
+{
+"name": "DewHeater",
+"label": "Dew Heater"
+},
+{
+"name": "SetReadoutMode",
+"label": "Set Readout Mode"
+},
+{
+"name": "SetUSBLimit",
+"label": "Set USB Limit"
+},
+{
+"name": "WarmCamera",
+"label": "Warm Camera"
+},
+{
+"name": "ConnectAllEquipment",
+"label": "Connect All Equipment"
+},
+{
+"name": "ConnectEquipment",
+"label": "Connect Equipment"
+},
+{
+"name": "DisconnectAllEquipment",
+"label": "Disconnect All Equipment"
+},
+{
+"name": "DisconnectEquipment",
+"label": "Disconnect Equipment"
+},
+{
+"name": "SwitchProfile",
+"label": "Switch Profile"
+},
+{
+"name": "CloseDomeShutter",
+"label": "Close Dome Shutter"
+},
+{
+"name": "DisableDomeSynchronization",
+"label": "Disable Dome Sync"
+},
+{
+"name": "EnableDomeSynchronization",
+"label": "Enable Dome Sync"
+},
+{
+"name": "FindHomeDome",
+"label": "Find Dome Home"
+},
+{
+"name": "OpenDomeShutter",
+"label": "Open Dome Shutter"
+},
+{
+"name": "ParkDome",
+"label": "Park Dome"
+},
+{
+"name": "SlewDomeAzimuth",
+"label": "Slew Dome Azimuth"
+},
+{
+"name": "SynchronizeDome",
+"label": "Synchronize Dome"
+},
+{
+"name": "SwitchFilter",
+"label": "Switch Filter"
+},
+{
+"name": "AutoBrightnessFlat",
+"label": "Auto Brightness Flat"
+},
+{
+"name": "AutoExposureFlat",
+"label": "Auto Exposure Flat"
+},
+{
+"name": "CloseCover",
+"label": "Close Flat Panel Cover"
+},
+{
+"name": "OpenCover",
+"label": "Open Flat Panel Cover"
+},
+{
+"name": "SetBrightness",
+"label": "Set Brightness"
+},
+{
+"name": "SkyFlat",
+"label": "Twilight Sky Flats"
+},
+{
+"name": "ToggleLight",
+"label": "Toggle Light"
+},
+{
+"name": "TrainedDarkFlatExposure",
+"label": "Trained Dark Exposure"
+},
+{
+"name": "TrainedFlatExposure",
+"label": "Trained Flat Exposure"
+},
+{
+"name": "MoveFocuserAbsolute",
+"label": "Move Focuser"
+},
+{
+"name": "MoveFocuserByTemperature",
+"label": "Move Focuser by Temp."
+},
+{
+"name": "MoveFocuserRelative",
+"label": "Move Focuser Relative"
+},
+{
+"name": "Dither",
+"label": "Dither"
+},
+{
+"name": "StartGuiding",
+"label": "Start Guiding"
+},
+{
+"name": "StopGuiding",
+"label": "Stop Guiding"
+},
+{
+"name": "SmartExposure",
+"label": "Smart Exposure"
+},
+{
+"name": "TakeExposure",
+"label": "Take Exposure"
+},
+{
+"name": "TakeManyExposures",
+"label": "Take Many Exposures"
+},
+{
+"name": "TakeSubframeExposure",
+"label": "Take Subframe Exposure"
+},
+{
+"name": "Center",
+"label": "Slew and center"
+},
+{
+"name": "CenterAndRotate",
+"label": "Slew, center and rotate"
+},
+{
+"name": "SolveAndRotate",
+"label": "Solve and rotate"
+},
+{
+"name": "SolveAndSync",
+"label": "Solve and Sync"
+},
+{
+"name": "MoveRotatorMechanical",
+"label": "Rotate by mechanical angle"
+},
+{
+"name": "WaitUntilSafe",
+"label": "Wait until safe"
+},
+{
+"name": "SetSwitchValue",
+"label": "Set Switch Value"
+},
+{
+"name": "FindHome",
+"label": "Find Home"
+},
+{
+"name": "ParkScope",
+"label": "Park Scope"
+},
+{
+"name": "SetTracking",
+"label": "Set Tracking"
+},
+{
+"name": "SlewScopeToAltAz",
+"label": "Slew To Alt/Az"
+},
+{
+"name": "SlewScopeToRaDec",
+"label": "Slew To Ra/Dec"
+},
+{
+"name": "UnparkScope",
+"label": "Unpark Scope"
+},
+{
+"name": "Annotation",
+"label": "Annotation"
+},
+{
+"name": "ExternalScript",
+"label": "External Script"
+},
+{
+"name": "MessageBox",
+"label": "Message Box"
+},
+{
+"name": "SaveSequence",
+"label": "Save Sequence"
+},
+{
+"name": "WaitForAltitude",
+"label": "Wait for Altitude"
+},
+{
+"name": "WaitForMoonAltitude",
+"label": "Wait if Moon Altitude"
+},
+{
+"name": "WaitForSunAltitude",
+"label": "Wait if Sun Altitude"
+},
+{
+"name": "WaitForTime",
+"label": "Wait for Time"
+},
+{
+"name": "WaitForTimeSpan",
+"label": "Wait for Time Span"
+},
+{
+"name": "WaitUntilAboveHorizon",
+"label": "Wait until Above horizon"
+},
+{
+"name": "AutofocusAfterExposures",
+"label": "AF After # Exposures"
+},
+{
+"name": "AutofocusAfterFilterChange",
+"label": "AF After Filter Change"
+},
+{
+"name": "AutofocusAfterHFRIncreaseTrigger",
+"label": "AF After HFR Increase"
+},
+{
+"name": "AutofocusAfterTemperatureChangeTrigger",
+"label": "AF After Temperature Change"
+},
+{
+"name": "AutofocusAfterTimeTrigger",
+"label": "AF After Time"
+},
+{
+"name": "ReconnectOnDownloadFailure",
+"label": "Reconnect Camera On Download Failure"
+},
+{
+"name": "ReconnectTrigger",
+"label": "Reconnect Equipment"
+},
+{
+"name": "SynchronizeDomeTrigger",
+"label": "Synchronize Dome"
+},
+{
+"name": "DitherAfterExposures",
+"label": "Dither after Exposures"
+},
+{
+"name": "RestoreGuiding",
+"label": "Restore Guiding"
+},
+{
+"name": "MeridianFlipTrigger",
+"label": "Meridian Flip"
+},
+{
+"name": "CenterAfterDriftTrigger",
+"label": "Center After Drift"
+}
+]

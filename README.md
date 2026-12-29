@@ -1,0 +1,64 @@
+# JavaScript for N.I.N.A.
+
+A plugin for [N.I.N.A.](https://nighttime-imaging.eu) that controls it with JavaScript (V8, through ClearScript) instead of the advanced sequencer's pages. Every sequencer instruction, trigger and condition, other plugins' too, is a JavaScript function.
+
+```js
+include("camera-tools");
+
+await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () => {
+  nina.triggers.DitherAfterExposures({ AfterExposures: 3 });
+  for (let i = 0; i < 20; i++)
+    await nina.TakeExposure({ ExposureTime: 120, ImageType: "LIGHT" });
+});
+```
+
+- A dockable panel runs a script and follows it line by line, with Pause, Step, Skip and Stop.
+- An editor (Monaco) knows all elements of your NINA. "Copy from Framing" puts the framed target or mosaic into the script.
+- A prompt under the log runs commands one by one, in a session of its own.
+- `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf). It covers version 0.6, so not the prompt.
+
+![The prompt](docs/pictures/prompt.png)
+
+## State
+
+Version 0.8. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
+
+## Build
+
+Needs the .NET 8 SDK or later, Node 20 or later and `zip`. It also builds on Linux and macOS.
+
+```sh
+./package.sh          # makes out/ninajs.zip
+```
+
+To install, unpack the zip on the imaging PC, close NINA and run `install.cmd`. It backs up NINA's settings folder first. `uninstall.cmd` takes the plugin out.
+
+## Folders
+
+| Folder | What is in it |
+| --- | --- |
+| `plugin` | The plugin. `ScriptRun.cs` runs a script, `prelude.js` is the script's side of it, `ScriptMonitor.cs` is what the panel shows, `Prompt*.cs` and `prompt.js` are the prompt |
+| `editor` | The editor page, bundled into `plugin/editor` |
+| `neighbor` | A tiny second plugin, to prove that other plugins' elements work |
+| `test` | Tests with NINA's real sequencer and fake equipment. `test/rig` has what was used for runs in real NINA |
+| `simulators`, `hook` | Simulated equipment, and a hook that lets a second NINA run with separate settings |
+| `examples`, `package`, `docs` | Example scripts, install scripts, the reference and its sources |
+
+## Tests
+
+The engine and panel tests are one Windows program:
+
+```sh
+dotnet build test
+Test.exe                                    # engine
+set PANEL=C:\some\folder&& Test.exe         # panel; the folder needs test/rig/panel-test.js in it, pictures go there too
+set ONLY=prompt                             # with PANEL, only the prompt
+```
+
+The altitude and coordinate tests need `NOVAS31lib.dll` and `SOFAlib.dll` from a NINA install, in `External\x64\NOVAS` and `External\x64\SOFA` beside `Test.exe`. On Linux the program runs under Wine.
+
+The editor is tested in Chrome: `cd editor && node test.mjs ../examples/nina.d.ts /tmp/shots`
+
+## Third-party code
+
+ClearScript and V8, Monaco Editor and acorn. Their licenses are with their packages; Monaco's and acorn's are also in the built plugin.

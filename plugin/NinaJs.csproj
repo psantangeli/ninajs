@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><AssemblyName>NinaJs</AssemblyName><RootNamespace>NinaJs</RootNamespace><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup>
+<ItemGroup>
+<!-- NINA supplies its own assemblies at run time: compile against them, never ship them -->
+<PackageReference Include="NINA.Plugin" Version="3.2.0.9001" ExcludeAssets="runtime"/>
+<PackageReference Include="Microsoft.ClearScript.V8" Version="7.5.1.1"/><PackageReference Include="Microsoft.ClearScript.V8.Native.win-x64" Version="7.5.1.1"/>
+<None Update="editor/**" CopyToOutputDirectory="PreserveNewest"/>
+<EmbeddedResource Include="prelude.js" LogicalName="prelude.js"/><EmbeddedResource Include="prompt.js" LogicalName="prompt.js"/><EmbeddedResource Include="acorn.js" LogicalName="acorn.js"/><None Update="demo.js" CopyToOutputDirectory="PreserveNewest"/>
+</ItemGroup></Project>

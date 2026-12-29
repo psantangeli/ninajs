@@ -1,0 +1,24 @@
+// Runs every example through the plugin's real prelude.js with a stand-in host that knows NINA's settings and their types.
+import fs from "node:fs"; import vm from "node:vm";
+const { decl, examples } = JSON.parse(fs.readFileSync(process.argv[2])); const prelude = fs.readFileSync(process.argv[3], "utf8");
+const int = v => Number.isInteger(v), num = v => typeof v === "number", text = v => typeof v === "string", yes = v => typeof v === "boolean", one = (...a) => v => a.includes(v);
+const shape = s => v => typeof v === "object" && Object.entries(v).every(([k, x]) => { if (!s[k]) throw Error("no field " + k); return s[k](x) || (() => { throw Error("bad value for " + k + ": " + x); })(); });
+const cmp = one("GREATER_THAN", "LESS_THAN", "GREATER_THAN_OR_EQUAL", "LESS_THAN_OR_EQUAL");
+const radec = shape({ RAHours: int, RAMinutes: int, RASeconds: num, DecDegrees: int, DecMinutes: int, DecSeconds: num, NegativeDec: yes });
+const types = { Double: num, Single: num, Int32: int, Int16: int, Boolean: yes, String: text, Guid: v => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v), FilterInfo: text,
+  TrackingMode: one("Sidereal", "Lunar", "Solar", "King", "Custom", "Stopped"), BinningMode: shape({ X: int, Y: int }), ComparisonOperatorEnum: cmp, InputCoordinates: radec,
+  WaitLoopData: shape({ Offset: num, Comparator: cmp, Coordinates: radec }), InputTopocentricCoordinates: shape({ AzDegrees: int, AzMinutes: int, AzSeconds: num, AltDegrees: int, AltMinutes: int, AltSeconds: num }),
+  IDateTimeProvider: one("Time", "Sunset", "CivilDusk", "NauticalDusk", "Dusk", "Dawn", "NauticalDawn", "CivilDawn", "Sunrise", "Meridian") };
+let bad = 0, calls = 0; const used = new Set();
+for (const [name, code] of examples) {
+  let id = 0; const left = new Map();
+  const see = (kind, n, json) => { n = n.split(":").pop(); const d = decl[n]; if (!d || d.kind !== kind) throw Error(`no ${kind} ${n}`); calls++; used.add(n);
+    for (const [k, v] of Object.entries(JSON.parse(json))) { if (!d.props[k]) throw Error(`${n} has no setting ${k}`); if (!types[d.props[k]](v)) throw Error(`${n}.${k} cannot be ${JSON.stringify(v)}`); } };
+  const host = { Run: async (c, n, j) => { see("instruction", n, j); return "FINISHED"; }, AddTrigger: (c, n, j) => { see("trigger", n, j); return {}; }, RemoveTrigger() {}, When: (c, n, j) => { see("condition", n, j); return true; },
+    Open: async (c, kind, j) => { if (kind === "loopWhile") JSON.parse(j).forEach(x => see("condition", x.condition, JSON.stringify(x.settings))); left.set(++id, 2); return id; }, Close: async () => {}, Swallow: () => false,
+    Again: c => { const n = left.get(c); left.set(c, n - 1); return n > 0; }, AtEnd: () => 0, Log() {}, Progress() {}, List: () => "[]", Include: () => [null] };
+  const ctx = vm.createContext({});
+  try { const hooks = vm.runInContext(prelude, ctx)(host); await vm.runInContext(`(async () => {${code}\n})()`, ctx); if (code.includes("nina.atEnd(")) await hooks.runAtEnd(0, 0, 0); }
+  catch (e) { bad++; console.log("BAD", name, e.message); }
+}
+console.log(examples.length, "examples,", calls, "calls,", used.size, "of", Object.keys(decl).length, "elements used,", bad, "bad"); process.exit(bad ? 1 : 0);

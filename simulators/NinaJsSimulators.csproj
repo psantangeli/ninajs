@@ -1,0 +1,2 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><AssemblyName>NinaJsSimulators</AssemblyName><RootNamespace>NinaJsSimulators</RootNamespace></PropertyGroup>
+<ItemGroup><PackageReference Include="NINA.Plugin" Version="3.2.0.9001" ExcludeAssets="runtime"/></ItemGroup></Project>

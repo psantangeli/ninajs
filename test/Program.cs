@@ -1,0 +1,273 @@
+using System.IO;
+using System.Collections.Concurrent;
+using System.Reflection;
+using NINA.Core.Model;
+using NINA.Core.Enum;
+using NINA.Equipment.Equipment.MyCamera;
+using NINA.Equipment.Equipment.MyGuider;
+using NINA.Equipment.Interfaces.Mediator;
+using NINA.Equipment.Model;
+using NINA.Profile.Interfaces;
+using NINA.Sequencer.Conditions;
+using NINA.Sequencer.Container;
+using NINA.Sequencer.SequenceItem;
+using NINA.Sequencer.SequenceItem.Imaging;
+using NINA.Sequencer.SequenceItem.Utility;
+using NINA.Sequencer.Trigger;
+using NINA.Sequencer.Trigger.Guider;
+using NINA.WPF.Base.Interfaces.Mediator;
+using NINA.WPF.Base.Interfaces.ViewModel;
+using NinaJs; using NinaJsNeighbor;
+
+if (args.Length > 0) { MakeFiles(args[0]); MakeRigProfile(args[0], "flip-test"); MakeRigProfile(args[0], "autofocus-test"); MakeRigProfile(args[0], "blocks-test"); return; }
+
+// Real NINA 3.2 sequencer and instructions; only the equipment behind them is faked.
+var ev = new ConcurrentQueue<string>();
+var hist = new List<NINA.WPF.Base.Model.ImageHistoryPoint>();
+var history = Fake.Make<IImageHistoryVM>((m, a) => m switch { "get_ImageHistory" => Hist(m), "Add" => Do(() => hist.Add(new NINA.WPF.Base.Model.ImageHistoryPoint(hist.Count + 1, null, "LIGHT"))), _ => null });
+object? Do(Action x) { x(); return null; }
+object Hist(string _) => typeof(IImageHistoryVM).GetProperty("ImageHistory")!.PropertyType.IsInstanceOfType(hist) ? hist : Activator.CreateInstance(typeof(NINA.Core.Utility.AsyncObservableCollection<>).MakeGenericType(typeof(NINA.WPF.Base.Model.ImageHistoryPoint)), hist)!;
+var failNext = false; var exposureMs = 50;
+var camera = Fake.Make<ICameraMediator>((m, a) => m == "GetInfo" ? new CameraInfo { Connected = true, CanSetTemperature = true } : null);
+var imaging = Fake.Make<IImagingMediator>((m, a) => m == "CaptureImage" ? Capture((CaptureSequence)a![0]!, (CancellationToken)a[1]!) : null);
+async Task<NINA.Image.Interfaces.IExposureData> Capture(CaptureSequence s, CancellationToken t) {
+    ev.Enqueue($"expose {s.ExposureTime}s"); await Task.Delay(exposureMs, t); if (failNext) { failNext = false; throw new Exception("camera lost"); }
+    var md = new NINA.Image.ImageData.ImageMetaData(); return Fake.Make<NINA.Image.Interfaces.IExposureData>((m, a) => m == "get_MetaData" ? md : m == "ToImageData" ? Task.FromException<NINA.Image.Interfaces.IImageData>(new Exception("no image in test")) : null);
+}
+var guider = Fake.Make<IGuiderMediator>((m, a) => m == "GetInfo" ? new GuiderInfo { Connected = true } : m == "Dither" ? Dither() : null);
+Task<bool> Dither() { ev.Enqueue("dither"); return Task.FromResult(true); }
+var profile = Fake.Make<IProfileService>((m, a) => m == "get_ActiveProfile" ? Fake.Make<IProfile>((m2, _) => m2 == "get_ImageFileSettings" ? Fake.Make<IImageFileSettings>((m3, _) => m3 == "get_FilePath" ? "C:\\" : null) : null) : null);
+var saver = Fake.Make<IImageSaveMediator>((_, _) => null);
+
+var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(),
+    new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, null!, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)) };
+var trig = new ISequenceTrigger[] { new DitherAfterExposures(guider, history, profile) };
+var conds = new ISequenceCondition[] { new LoopCondition(), new TimeSpanCondition(), new StopAfter(), new Gate(), new AltitudeCondition(profile), new AboveHorizonCondition(profile) };
+var trace = Where.Seen;
+var catalog = new Catalog(items, trig, conds, profile);
+int failed = 0;
+// Earth's rotation offset normally comes from NINA's database, which the test does not have
+typeof(NINA.Astrometry.AstroUtil).GetField("DeltaUTReference", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, DateTime.UtcNow.Date);
+foreach (var f in new[] { "DeltaUTToday", "DeltaUTYesterday", "DeltaUTTomorrow" }) typeof(NINA.Astrometry.AstroUtil).GetField(f, BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, 0.01);
+if (Environment.GetEnvironmentVariable("TYPES") is { Length: > 0 } types) {
+    // As many real NINA elements as can be made with fake services
+    object? Make(Type t) { try { var c = t.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First(); return c.Invoke(c.GetParameters().Select(p => p.ParameterType.IsInterface ? typeof(Fake).GetMethod("Make")!.MakeGenericMethod(p.ParameterType).Invoke(null, new object[] { (Func<string, object?[]?, object?>)((_, _) => null) }) : null).ToArray()); } catch { return null; } }
+    var all = typeof(TakeExposure).Assembly.GetTypes().Where(t => t.IsPublic && !t.IsAbstract && t.IsDefined(typeof(System.ComponentModel.Composition.ExportAttribute), false)).Select(Make).Where(x => x != null).ToList();
+    var c = new Catalog(all.OfType<ISequenceItem>().Append(new Other.TakeExposure()).Append(new NeighborNote()), all.OfType<ISequenceTrigger>().Where(t => t is not DitherAfterExposures).Append(trig[0]), all.OfType<ISequenceCondition>(), profile);
+    File.WriteAllText(types, c.Types()); Console.WriteLine($"{all.Count} elements");
+    // Every setting of every element must be accepted back as NINA itself would write it
+    int set = 0, bad = 0; var plain = new Newtonsoft.Json.JsonSerializer { ReferenceLoopHandling = Newtonsoft.Json.ReferenceLoopHandling.Ignore };
+    foreach (var e in all.OfType<NINA.Sequencer.ISequenceEntity>()) foreach (var p in e.GetType().GetProperties().Where(p => p.CanWrite && p.IsDefined(typeof(Newtonsoft.Json.JsonPropertyAttribute), true) && p.Name != "Parent" && !p.Name.StartsWith("Deprecated"))) {
+        object? v; try { v = p.GetValue(e); } catch { continue; } if (v == null || v is NINA.Sequencer.ISequenceEntity || v is System.Collections.IEnumerable and not string) continue;
+        string j = ""; try { j = new Newtonsoft.Json.Linq.JObject(new Newtonsoft.Json.Linq.JProperty(p.Name, v is NINA.Sequencer.Utility.DateTimeProvider.IDateTimeProvider d ? d.GetType().Name.Replace("Provider", "") : Newtonsoft.Json.Linq.JToken.FromObject(v, plain))).ToString(Newtonsoft.Json.Formatting.None);
+            if (e is ISequenceItem) c.Item("NINA.Sequencer:" + e.GetType().Name, j); else if (e is ISequenceTrigger) c.Trigger("NINA.Sequencer:" + e.GetType().Name, j); else c.Condition("NINA.Sequencer:" + e.GetType().Name, j); set++; }
+        catch (Exception x) { bad++; Console.WriteLine($"SETTING {e.GetType().Name}.{p.Name}: {x.GetBaseException().Message.Split('\n')[0]}  {(j.Length > 200 ? j[..200] : j)}"); }
+    }
+    Console.WriteLine($"{set} settings set, {bad} refused"); Environment.Exit(0);
+}
+if (Environment.GetEnvironmentVariable("PANEL") is { Length: > 0 } dir) { exposureMs = 700; PanelTest.Run(dir, profile, catalog); return; }
+
+async Task T(string title, string js, Func<ScriptContainer, string, bool> ok, Action<SequentialContainer, ScriptContainer, CancellationTokenSource>? setup = null) {
+    if (Environment.GetEnvironmentVariable("ONLY") is { Length: > 0 } only && !title.Contains(only)) return; // to run a failed test alone, again and again
+    for (var again = int.TryParse(Environment.GetEnvironmentVariable("TIMES"), out var times) ? times : 1; again > 0; again--) {
+    failNext = false; ev.Clear(); hist.Clear(); Where.Seen.Clear();
+    var f = Path.GetTempFileName(); File.WriteAllText(f, js);
+    var root = new SequenceRootContainer(); var outer = new SequentialContainer(); root.Add(new StartAreaContainer()); root.Add(outer); root.Add(new EndAreaContainer());
+    var sc = new ScriptContainer(profile) { ScriptFile = f, CatalogSource = () => catalog }; sc = (ScriptContainer)sc.Clone(); outer.Add(sc);
+    using var cts = new CancellationTokenSource(); setup?.Invoke(outer, sc, cts);
+    var sw = System.Diagnostics.Stopwatch.StartNew(); string end;
+    try { await root.Run(new Progress<ApplicationStatus>(), cts.Token).WaitAsync(TimeSpan.FromSeconds(20)); end = "ended"; } catch (Exception e) { end = e.GetType().Name; }
+    var seq = string.Join(" | ", ev); var pass = ok(sc, seq); if (!pass) failed++;
+    Console.WriteLine($"{(pass ? "PASS" : "FAIL")} {title} [{end}, {sc.Status}, {sw.ElapsedMilliseconds} ms, triggers left {sc.Triggers.Count}, items {sc.Items.Count}]\n   {seq}\n   {sc.Log.Replace(Environment.NewLine, "\n   ")}");
+    }
+}
+bool S(ScriptContainer c, SequenceEntityStatus s) => c.Status == s && c.Triggers.Count == 0 && c.Items.Count == 0;
+const string D = "nina.triggers.DitherAfterExposures({AfterExposures:1});", X = "await nina.TakeExposure({ExposureTime:1});";
+var demo = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "demo.js"));
+
+await T("demo script", demo, (c, s) => s == "expose 2s | dither | expose 2s | dither | expose 2s" && c.Log.Contains("no setting ExposureTimee") && c.Log.Contains("Done") && S(c, SequenceEntityStatus.FINISHED));
+await T("dither trigger on the surrounding set", "for(let i=0;i<3;i++)" + X, (c, s) => s == "expose 1s | dither | expose 1s | dither | expose 1s", (o, c, _) => o.Add((ISequenceTrigger)trig[0].Clone()));
+await T("loop condition around the script", X, (c, s) => s == "expose 1s | expose 1s", (o, c, _) => o.Add(new LoopCondition { Iterations = 2 }));
+await T("loop condition on the script itself", X, (c, s) => s == "expose 1s | expose 1s | expose 1s", (o, c, _) => c.Add(new LoopCondition { Iterations = 3 }));
+await T("condition ends an endless script", "while(true)" + X, (c, s) => s == "expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => o.Add(new StopAfter { Left = 2 }));
+await T("instruction failure becomes an exception", "try{" + X + "}catch(e){nina.log('caught '+e.message)}" + X, (c, s) => c.Log.Contains("caught") && c.Log.Contains("camera lost") && s == "expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => failNext = true);
+await T("uncaught failure fails the set", X + "\n" + X, (c, s) => s == "expose 1s" && S(c, SequenceEntityStatus.FAILED), (o, c, _) => failNext = true);
+await T("script error reports the line", "const a=1;\nnull.foo;", (c, s) => c.Log.Contains(":2:") && S(c, SequenceEntityStatus.FAILED));
+await T("missing await is reported", "nina.TakeExposure({ExposureTime:1});", (c, s) => c.Log.Contains("await is missing") && S(c, SequenceEntityStatus.FAILED));
+await T("two at once are refused", "await Promise.all([nina.TakeExposure({}),nina.TakeExposure({})]);", (c, s) => c.Log.Contains("Put await") && S(c, SequenceEntityStatus.FAILED));
+await T("unknown element", "await nina.TakeExposures({});", (c, s) => c.Log.Contains("no instruction called TakeExposures"));
+await T("shared name means NINA's own", "await nina.TakeExposure({ExposureTime:1}); await nina.from('Test').TakeExposure({}); await nina.from('NinaJsNeighbor').NeighborNote({Text:'x'})", (c, s) => s == "expose 1s | other plugin's exposure" && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => Other.TakeExposure.Ran = () => ev.Enqueue("other plugin's exposure"));
+await T("lines, counts and triggers are followed", D + "\nasync function shoot() {\n  " + X + "\n}\nnina.progress(1, 2, 'Ha');\nawait shoot();\nawait shoot();", (c, s) => {
+    var m = c.Monitor; var steps = m.Events.Where(e => e.Kind == EventKind.Step).ToList();
+    return m.State == ScriptState.Finished && m.Lines[2].Runs == 2 && steps.Count == 2 && steps.All(e => e.LineText == "3" && !e.Active) && m.Events.Any(e => e.Kind == EventKind.Trigger && e.Result != "") && m.Done == 1 && m.Total == 2; });
+await T("skip one instruction", X + X, (c, s) => s == "expose 1s | expose 1s" && c.Monitor.Events.Any(e => e.Result.StartsWith("skipped")) && S(c, SequenceEntityStatus.FINISHED), (o, c, t) => { exposureMs = 1500; _ = Task.Delay(900).ContinueWith(_ => c.SkipInstruction()); });
+exposureMs = 50;
+{
+    var home = Directory.CreateTempSubdirectory().FullName; var mainDir = Path.GetTempPath(); Includes.Library = home;
+    void W(string name, string code) { var p = Path.Combine(home, name); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, code); }
+    W("shoot.js", "const SECONDS = 1;\nfunction label() { return 'lib'; }\nasync function shoot() { await nina.TakeExposure({ ExposureTime: SECONDS }); }\nclass Plan { n = 2 }\nnina.log('loaded once');");
+    await T("include shares functions, constants and classes", "include('shoot.js'); include('shoot'); for (let i = 0; i < new Plan().n; i++) await shoot(); nina.log(label(), SECONDS);", (c, s) => s == "expose 1s | expose 1s" && c.Log.Contains("lib 1") && c.Log.Split("loaded once").Length == 2 && S(c, SequenceEntityStatus.FINISHED));
+    await T("include again in each pass of a loop", "include('shoot'); await shoot();", (c, s) => s == "expose 1s | expose 1s" && c.Log.Split("loaded once").Length == 3, (o, c, _) => c.Add(new LoopCondition { Iterations = 2 }));
+    File.WriteAllText(Path.Combine(mainDir, "njs-both.js"), "nina.log('from script folder');"); W("njs-both.js", "nina.log('from library');");
+    await T("the script's folder comes before the library", "include('njs-both');", (c, s) => c.Log.Contains("from script folder") && !c.Log.Contains("from library"));
+    W("sub/a.js", "include('b'); include('njs-both'); function a() { include('c'); return fromC; }"); W("sub/b.js", "include('a'); nina.log('b beside a');"); W("b.js", "nina.log('wrong b');"); W("sub/c.js", "const fromC = 'late c';");
+    await T("an included file looks beside itself first, circles end", "include('sub/a'); nina.log(a());", (c, s) => c.Log.Contains("b beside a") && !c.Log.Contains("wrong b") && c.Log.Contains("from script folder") && c.Log.Contains("late c") && S(c, SequenceEntityStatus.FINISHED));
+    await T("a missing file says where it looked", "\ninclude('nothere');", (c, s) => c.Log.Contains("could not find \"nothere\"") && c.Log.Contains(home) && c.Monitor.Lines[1].Mark == LineMark.Error && S(c, SequenceEntityStatus.FAILED));
+    W("broken.js", "const ok = 1;\nlet x = ;\n"); await T("a syntax error names the included file and line", "include('broken');", (c, s) => c.Log.Contains("(broken.js:2:") && c.Monitor.Included == "broken.js" && c.Monitor.Lines[1].Mark == LineMark.Error && c.Monitor.MainLines[0].Mark == LineMark.Error);
+    W("throws.js", "\n\nthrow new TypeError('bad plan');"); await T("an included error keeps its place and can be caught", "try { include('throws'); } catch (e) { nina.log(e instanceof TypeError, e.message); }\n" + "include('late');", (c, s) => c.Log.Contains("true bad plan") && S(c, SequenceEntityStatus.FAILED));
+    W("throws2.js", "\n\nthrow new TypeError('bad plan');"); await T("uncaught, it is shown in its file", "include('throws2');", (c, s) => c.Monitor.Included == "throws2.js" && c.Monitor.Lines[2].Mark == LineMark.Error);
+    W("waits.js", "await nina.TakeExposure({});"); await T("await at the top of an included file is explained", "include('waits');", (c, s) => c.Log.Contains("inside an async function") && s == "");
+    W("forever.js", "while (true) {}"); await T("stop an endless included file", "include('forever');", (c, s) => S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(500));
+    W("fails.js", "async function go() {\n  " + X + "\n}"); await T("a failed instruction in an included file is marked there", "include('fails');\nawait go();", (c, s) => c.Monitor.MainLines[1].Mark == LineMark.Error, (o, c, _) => failNext = true);
+}
+await T("stop while paused", X, (c, s) => s == "" && c.Monitor.State == ScriptState.Stopped, (o, c, t) => { c.Pause(); t.CancelAfter(500); });
+exposureMs = 60000;
+await T("stop during an exposure", D + X + X, (c, s) => s == "expose 1s" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(500));
+await T("stop, script swallows it", "while(true){try{" + X + "}catch(e){}}", (c, s) => s == "expose 1s" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(500));
+await T("stop an endless loop", "while(true){}", (c, s) => S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(500));
+await T("skip only the script", X, (c, s) => c.Status != SequenceEntityStatus.RUNNING && c.Triggers.Count == 0, (o, c, t) => Task.Delay(500).ContinueWith(_ => c.Interrupt()));
+Console.WriteLine($"catalog prototype untouched: {((TakeExposure)items[0]).ExposureTime == 0}");
+// Blocks: targets, conditions, cleanup, parallel
+exposureMs = 50; trace.Clear();
+const string G = "nina.conditions.Gate({CloseAfterMs:400})", M31 = "nina.target('M31',{ra:'00:42:44',dec:'+41:16:09',rotation:30},async()=>{";
+bool Seen(string s) => trace.Contains(s);
+await T("a target reaches instructions, and ends with its block", "nina.log('got '+await " + M31 + "await nina.Where({Tag:'in'});return 7;}));await nina.Where({Tag:'out'});", (c, s) => Seen("in M31 0.7122 41.2692 30") && Seen("out none") && c.Log.Contains("got 7") && S(c, SequenceEntityStatus.FINISHED));
+await T("an array of framed panels, each its own target", "const p=[{name:'M31 Panel 1',ra:'21:01:31.26',dec:'+51:34:12.3',rotation:330},{name:'M31 Panel 2',ra:'20:56:02.56',dec:'-00:04:30.0',rotation:12}];for(const panel of p){await nina.target(panel.name,panel,async()=>{await nina.Where({Tag:'in'});});}", (c, s) => Seen("in M31 Panel 1 21.0254 51.5701 330") && Seen("in M31 Panel 2 20.9340 -0.0750 12") && S(c, SequenceEntityStatus.FINISHED));
+await T("a negative declination, numbers, targets inside helpers", "async function f(){await nina.Where({Tag:'neg'});}await nina.target('S',{ra:5.5,dec:'-00° 30\\' 00\"'},f);await nina.target('N',{ra:'5h 30m',dec:-12.5},f);", (c, s) => Seen("neg S 5.5000 -0.5000 0") && Seen("neg N 5.5000 -12.5000 0"));
+await T("a target position that makes no sense", "for(const w of [{ra:'25:00:00',dec:1},{ra:'-1',dec:1},{ra:1,dec:'91'},{ra:1},{ra:'1:75',dec:1}])try{await nina.target('x',w,async()=>{});nina.log('BAD')}catch(e){nina.log(e.message)}", (c, s) => !c.Log.Contains("BAD") && c.Log.Contains("Right ascension is in hours"));
+await T("coordinates in the script win over the target's", "await " + M31 + "await nina.Slew({Tag:'own',Coordinates:{RAHours:3,DecDegrees:-5,DecMinutes:30}});await nina.Slew({Tag:'target'});});await nina.Slew({Tag:'alone',Coordinates:{RAHours:4}});", (c, s) => Seen("own 3.0000 -5.5000 False") && Seen("target 0.7122 41.2692 True") && Seen("alone 4.0000 0.0000 False"));
+await T("a trigger ends with its block", "await nina.block(async()=>{" + D + X + X + "});" + X + X, (c, s) => s == "expose 1s | dither | expose 1s | expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED));
+await T("an outer trigger reaches into blocks", D + "await nina.block(async()=>{" + X + "await nina.block(async()=>{" + X + "});});" + X, (c, s) => s == "expose 1s | dither | expose 1s | dither | expose 1s");
+await T("a trigger can be removed", "const t=" + D + X + X + "t.remove();" + X, (c, s) => s == "expose 1s | dither | expose 1s | expose 1s");
+await T("loopWhile counts with a loop condition", "nina.log('did '+await nina.loopWhile(nina.conditions.LoopCondition({Iterations:3}),async i=>{nina.log('pass '+i);" + X + "}));" + X, (c, s) => s == "expose 1s | expose 1s | expose 1s | expose 1s" && c.Log.Contains("pass 2") && c.Log.Contains("did 3") && S(c, SequenceEntityStatus.FINISHED));
+await T("a condition ends a pass between instructions", "await nina.loopWhile([nina.conditions.LoopCondition({Iterations:9}),nina.conditions.StopAfter({Left:3})],async()=>{" + X + X + "nina.log('pass');});nina.log('after');", (c, s) => s == "expose 1s | expose 1s | expose 1s" && c.Log.Split("pass").Length == 2 && c.Log.Contains("after") && S(c, SequenceEntityStatus.FINISHED));
+await T("when asks once, in the current target", "nina.log('open '+nina.when.Gate({})+' '+nina.when.Gate({Shut:true}));try{nina.when.LoopCondition({Iterations:1})}catch(e){nina.log(e.message)}try{nina.when.Gate({Broken:true})}catch(e){nina.log(e.message)}", (c, s) => c.Log.Contains("open true false") && c.Log.Contains("only works in nina.loopWhile") && c.Log.Contains("Gate failed"));
+exposureMs = 60000;
+await T("a condition's watchdog ends a running instruction", "try{nina.log('n '+await nina.loopWhile(" + G + ",async()=>{await nina.block(async()=>{" + X + "});nina.log('BAD')}));}catch(e){nina.log('BAD '+e)}nina.log('after');", (c, s) => s == "expose 1s" && !c.Log.Contains("BAD") && c.Log.Contains("n 0") && c.Log.Contains("after") && S(c, SequenceEntityStatus.FINISHED));
+await T("a script that ignores the end of its loop cannot go on", "await nina.loopWhile(" + G + ",async()=>{for(let i=0;i<5;i++)try{" + X + "}catch{}});nina.log('after');", (c, s) => s == "expose 1s" && c.Log.Contains("after"));
+await T("cleanup after a condition", "await nina.loopWhile(" + G + ",async()=>{nina.atEnd(async()=>{await nina.Where({Tag:'clean'})});" + X + "});nina.log('after');", (c, s) => trace.Count(t => t == "clean none") == 1 && c.Log.Contains("after"));
+await T("cleanup after Stop, last first, with its target", "nina.atEnd(async()=>{await nina.Where({Tag:'first'})});await " + M31 + "nina.atEnd(async()=>{await nina.Where({Tag:'a'})});nina.atEnd(async()=>{await nina.WaitForTimeSpan({Time:1});await nina.block(async()=>{await nina.Where({Tag:'b'})})});" + X + "});", (c, s) => string.Join(",", trace) == "b M31 0.7122 41.2692 30,a M31 0.7122 41.2692 30,first none" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(400));
+await T("cleanup after an endless loop is stopped", "nina.atEnd(async()=>{await nina.Where({Tag:'c'})});await nina.block(async()=>{nina.atEnd(async()=>{await nina.Where({Tag:'d'})});while(true){}});", (c, s) => string.Join(",", trace) == "d none,c none" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(400));
+await T("cleanup when the script swallows Stop", "nina.atEnd(async()=>{await nina.Where({Tag:'c'})});while(true){try{" + X + "}catch{}}", (c, s) => string.Join(",", trace) == "c none" && s == "expose 1s", (o, c, t) => t.CancelAfter(400));
+await T("cleanup time limit after Stop", "nina.atEnd(async()=>{await nina.Where({Tag:'next'})});nina.atEnd(async()=>{await nina.WaitForTimeSpan({Time:60})},{minutes:0.01});" + X, (c, s) => Seen("next none") && c.Log.Contains("after its limit"), (o, c, t) => t.CancelAfter(400));
+await T("a second stop skips the cleanup", "nina.atEnd(async()=>{await nina.Where({Tag:'never'})});nina.atEnd(async()=>{await nina.WaitForTimeSpan({Time:60})});" + X, (c, s) => trace.IsEmpty && c.Log.Contains("Cleanup stopped") && c.Monitor.State == ScriptState.Stopped, (o, c, t) => { t.CancelAfter(400); Task.Delay(1500).ContinueWith(_ => c.ForceStop()); });
+await T("an endless loop in the cleanup is ended", "nina.atEnd(async()=>{await nina.Where({Tag:'next'})});nina.atEnd(async()=>{while(true){}},{minutes:0.01});" + X, (c, s) => Seen("next none") && c.Log.Contains("Cleanup"), (o, c, t) => t.CancelAfter(400));
+await T("nina calls in finally after Stop point to atEnd", "try{" + X + "}finally{try{" + X + "}catch(e){nina.log(e.message)}}", (c, s) => s == "expose 1s" && c.Log.Contains("nina.atEnd"), (o, c, t) => t.CancelAfter(400));
+await T("stop inside a target without cleanup", "await " + M31 + X + "});", (c, s) => s == "expose 1s" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(400));
+await T("stop during parallel branches", "nina.atEnd(async()=>{await nina.Where({Tag:'c'})});await nina.parallel(async()=>{" + X + "},async()=>{await nina.WaitForTimeSpan({Time:60})});", (c, s) => Seen("c none") && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(400));
+exposureMs = 300;
+await T("cleanup after an error, the error is kept", "nina.atEnd(async()=>{throw new Error('second')});await nina.block(async()=>{nina.atEnd(async()=>{await nina.Where({Tag:'c'})});\nnull.foo;});", (c, s) => Seen("c none") && c.Log.Contains("null") && c.Log.Contains("Cleanup failed: Error: second") && c.Monitor.MainLines[1].Mark == LineMark.Error && S(c, SequenceEntityStatus.FAILED));
+await T("a failed cleanup fails a good script", "nina.atEnd(async()=>{\nthrow new Error('oops')});", (c, s) => c.Log.Contains("Stopped: Error: oops") && S(c, SequenceEntityStatus.FAILED));
+await T("cleanup runs in each pass", "for(const n of [1,2])await nina.block(async()=>{nina.atEnd(async()=>nina.log('end '+n));" + X + "});", (c, s) => c.Log.Contains("end 1") && c.Log.Contains("end 2"));
+await T("parallel runs side by side and keeps targets apart", "const r=await nina.parallel(async()=>{await " + M31 + X + "await nina.Where({Tag:'p'});});return 1;},async()=>{await nina.WaitForTimeSpan({Time:1});await nina.Where({Tag:'q'});" + X + "return 2;});nina.log(r);", (c, s) => Seen("p M31 0.7122 41.2692 30") && Seen("q none") && c.Log.Contains("[1,2]") && S(c, SequenceEntityStatus.FINISHED));
+await T("parallel waits for all, then gives the first failure", "try{await nina.parallel(async()=>{throw new Error('left')},async()=>{" + X + "nina.log('right done')});}catch(e){nina.log('caught '+e.message)}" + X, (c, s) => c.Log.Contains("right done") && c.Log.Contains("caught left") && s == "expose 1s | expose 1s");
+await T("one trigger for two branches", D + "await nina.parallel(async()=>{" + X + X + "},async()=>{await nina.Where({Tag:'z'});});", (c, s) => s == "expose 1s | dither | expose 1s" && c.Monitor.Events.Count(e => e.Kind == EventKind.Trigger) == 1);
+await T("skip ends both branches' instructions", "await nina.parallel(async()=>{" + X + "},async()=>{await nina.WaitForTimeSpan({Time:60})});", (c, s) => c.Monitor.Events.Count(e => e.Result.StartsWith("skipped")) == 2 && S(c, SequenceEntityStatus.FINISHED), (o, c, t) => { exposureMs = 60000; Task.Delay(700).ContinueWith(_ => c.SkipInstruction()); });
+// NINA's own altitude condition, on a site at 0 N, 0 E, where a target on the equator sinks a quarter of a degree a minute
+const string SKY = "const d=Date.now()/86400000+2440587.5-2451545,lst=(((18.697374558+24.06570982441908*d)%24)+24)%24,years=Date.now()/31557600000-30,at=(h)=>({ra:(lst-h-years*3.075/3600+48)%24,dec:-years*20.04*Math.cos((lst-h)*15*Math.PI/180)/3600});\n";
+exposureMs = 60000;
+await T("a target that sinks below its limit ends the exposure", SKY + "await nina.target('West',at(4),async()=>{const c=o=>({Data:{Offset:o}});nina.log('up',nina.when.AltitudeCondition(c(29.95)),nina.when.AltitudeCondition(c(31)),nina.when.AboveHorizonCondition());const t=Date.now();await nina.loopWhile(nina.conditions.AltitudeCondition(c(29.95)),async()=>{" + X + "});nina.log('seconds '+(Date.now()-t>3000&&Date.now()-t<19000));});await nina.target('Down',at(8),async()=>{nina.log('down '+nina.when.AboveHorizonCondition());});", (c, s) => c.Log.Contains("up true false true") && c.Log.Contains("seconds true") && c.Log.Contains("down false") && s == "expose 1s");
+exposureMs = 50;
+await T("a block without await", "nina.block(async()=>{" + X + "});", (c, s) => c.Log.Contains("await is missing") && S(c, SequenceEntityStatus.FAILED));
+await T("a block beside a running instruction", "const a=nina.TakeExposure({ExposureTime:1});try{await nina.block(async()=>{});}catch(e){nina.log(e.message)}await a;", (c, s) => c.Log.Contains("nina.block was started while") && S(c, SequenceEntityStatus.FINISHED));
+await T("an instruction left running in a block", "await nina.block(async()=>{nina.TakeExposure({ExposureTime:1})});", (c, s) => c.Log.Contains("await is missing") && S(c, SequenceEntityStatus.FAILED));
+await T("an error deep in blocks keeps its line", "await " + M31 + "\nawait nina.loopWhile(nina.conditions.LoopCondition({Iterations:1}),async()=>{\n" + X + "\n});});", (c, s) => c.Monitor.MainLines[2].Mark == LineMark.Error && S(c, SequenceEntityStatus.FAILED), (o, c, _) => failNext = true);
+await T("cleanup leaves the failed line marked", "nina.atEnd(async()=>{await nina.Where({Tag:'c'})});\nawait nina.block(async()=>{\n" + X + "\n});", (c, s) => c.Monitor.MainLines[2].Mark == LineMark.Error && c.Monitor.MainLines[1].Mark == LineMark.Caller && c.Log.Contains(":3:") && Seen("c none"), (o, c, _) => failNext = true);
+await T("pause inside a target", "await " + M31 + X + "});", (c, s) => s == "expose 1s" && S(c, SequenceEntityStatus.FINISHED), (o, c, t) => { c.Pause(); Task.Delay(500).ContinueWith(_ => c.Resume()); });
+await T("a condition outside the script ends its blocks", "await " + M31 + "nina.atEnd(async()=>{await nina.Where({Tag:'c'})});while(true)" + X + "});nina.log('BAD')", (c, s) => s == "expose 1s | expose 1s" && !c.Log.Contains("BAD") && Seen("c M31 0.7122 41.2692 30") && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => o.Add(new StopAfter { Left = 2 }));
+await T("time conditions by name", "nina.log(await nina.loopWhile(nina.conditions.TimeSpanCondition({Seconds:3}),async()=>{" + X + "})>2);", (c, s) => c.Log.Contains("true"));
+// Settings that need more than a plain value
+{
+    var night = Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null);
+    var c = new Catalog(new ISequenceItem[] { }, trig, new ISequenceCondition[] { new TimeCondition(new List<NINA.Sequencer.Utility.DateTimeProvider.IDateTimeProvider> { new NINA.Sequencer.Utility.DateTimeProvider.TimeProvider(night), new NINA.Sequencer.Utility.DateTimeProvider.DawnProvider(night) }), new AltitudeCondition(profile), new TimeSpanCondition() }, profile);
+    void Check(string title, Func<bool> ok) { bool r; string why = ""; try { r = ok(); } catch (Exception e) { r = false; why = e.ToString(); } if (!r) failed++; Console.WriteLine($"{(r ? "PASS" : "FAIL")} {title} {why}"); }
+    Check("dawn by name", () => ((TimeCondition)c.Condition("TimeCondition", "{SelectedProvider:'Dawn',MinutesOffset:-10}")) is { SelectedProvider: NINA.Sequencer.Utility.DateTimeProvider.DawnProvider, MinutesOffset: -10 });
+    Check("a wrong name lists the right ones", () => { try { c.Condition("TimeCondition", "{SelectedProvider:'Dwan'}"); return false; } catch (ArgumentException e) { return e.Message.Contains("Time, Dawn"); } });
+    Check("altitude limit", () => ((AltitudeCondition)c.Condition("AltitudeCondition", "{Data:{Offset:35}}")).Data.Offset == 35 && ((AltitudeCondition)c.Condition("AltitudeCondition", "{}")).Data.Offset != 35);
+    Check("seconds alone are seconds", () => ((TimeSpanCondition)c.Condition("TimeSpanCondition", "{Seconds:5}")).RemainingTime == TimeSpan.FromSeconds(5));
+}
+// Positions given by a script
+{
+    var c = new Catalog(new ISequenceItem[] { new NINA.Sequencer.SequenceItem.Telescope.SlewScopeToAltAz(profile, null!, null!), new NINA.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(null!, null!) }, trig, conds, profile);
+    double Dec(string j) => ((NINA.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec)c.Item("SlewScopeToRaDec", "{Coordinates:" + j + "}")).Coordinates.Coordinates.Dec;
+    NINA.Astrometry.TopocentricCoordinates Alt(string j) => ((NINA.Sequencer.SequenceItem.Telescope.SlewScopeToAltAz)c.Item("SlewScopeToAltAz", "{Coordinates:" + j + "}")).Coordinates.Coordinates;
+    void Check(string title, Func<bool> ok) { bool r; string why = ""; try { r = ok(); } catch (Exception e) { r = false; why = e.Message; } if (!r) failed++; Console.WriteLine($"{(r ? "PASS" : "FAIL")} {title} {why}"); }
+    bool Near(double a, double b) => Math.Abs(a - b) < 1e-6;
+    Check("dec -5 30 is -5.5", () => Near(Dec("{DecDegrees:-5,DecMinutes:30}"), -5.5));
+    Check("dec minutes first", () => Near(Dec("{DecMinutes:30,DecDegrees:-5}"), -5.5));
+    Check("dec -0 30 with NegativeDec last", () => Near(Dec("{DecDegrees:0,DecMinutes:30,NegativeDec:true}"), -0.5));
+    Check("dec +41 16 9", () => Near(Dec("{DecDegrees:41,DecMinutes:16,DecSeconds:9}"), 41 + 16 / 60.0 + 9 / 3600.0));
+    Check("alt az", () => { var a = Alt("{AzDegrees:178,AzMinutes:50,AltDegrees:60}"); return Near(a.Azimuth.Degree, 178 + 50 / 60.0) && Near(a.Altitude.Degree, 60); });
+    Check("alt az does not leak into the next call", () => Near(Alt("{AltDegrees:10}").Azimuth.Degree, 0));
+    Check("misspelled coordinate", () => { try { Dec("{DecDegree:5}"); return false; } catch (Exception e) { return e.Message.Contains("DecDegree"); } });
+}
+Console.WriteLine(failed == 0 ? "ALL PASS" : $"{failed} FAILED"); Environment.Exit(failed);
+
+// Writes a simulator-only profile and a sequence that runs the script, using NINA's own serializers
+// Profiles for the meridian flip test (survey pictures, plate solving) and the autofocus test (stars that follow the focuser)
+static void MakeRigProfile(string dir, string test) {
+    var flip = test != "autofocus-test";
+    var p = new NINA.Profile.Profile($"JavaScript {test} (simulators only)") { Id = Guid.Parse("0a5c1b52-9f0e-4a57-8d3c-6e2f4b7c9d10") };
+    p.CameraSettings.Id = flip ? "4C0BBF74-0D95-41F6-AAD8-D6D58668CF2C" : "NinaJsStarCamera"; p.CameraSettings.PixelSize = 3.76;
+    p.TelescopeSettings.Id = "ASCOM.Simulator.Telescope"; p.TelescopeSettings.FocalLength = 500; p.TelescopeSettings.TelescopeLocationSyncDirection = TelescopeLocationSyncDirection.TOAPPLICATION;
+    p.FocuserSettings.Id = "ASCOM.Simulator.Focuser"; p.GuiderSettings.GuiderName = "NinaJsLogGuider";
+    p.FocuserSettings.AutoFocusStepSize = 100; p.FocuserSettings.AutoFocusInitialOffsetSteps = 4; p.FocuserSettings.AutoFocusExposureTime = 1;
+    p.FocuserSettings.AutoFocusCurveFitting = AFCurveFittingEnum.HYPERBOLIC; p.FocuserSettings.AutoFocusDisableGuiding = true;
+    var m = p.MeridianFlipSettings; m.MinutesAfterMeridian = 0.5; m.MaxMinutesAfterMeridian = 1; m.SettleTime = 5; m.UseSideOfPier = true; m.Recenter = flip; m.AutoFocusAfterFlip = !flip;
+    p.PlateSolveSettings.ASTAPLocation = @"C:\Program Files\astap\astap.exe"; p.PlateSolveSettings.NumberOfAttempts = 2; p.PlateSolveSettings.ReattemptDelay = 0.2;
+    p.ImageFileSettings.FilePath = @"C:\NINAJS-test-images";
+    if (test == "blocks-test") p.ImageFileSettings.FilePattern = "$$TARGETNAME$$\\$$DATETIME$$_$$FRAMENR$$";
+    if (flip) p.PluginSettings.SetValue(Guid.Parse("65CA9FD7-8984-4609-B206-86F3F9E8C19D"), "Type", "SKYSURVEY");
+    p.PluginSettings.SetValue(Guid.Parse("5d1b8f0e-6c0f-4f0b-9a51-2f3c8a7e41d6"), "LastScript", $@"\\tsclient\NINAJS\{test}.js");
+    using var f = File.Create(Path.Combine(dir, test + ".profile")); new System.Runtime.Serialization.DataContractSerializer(typeof(NINA.Profile.Profile)).WriteObject(f, p);
+}
+
+static void MakeFiles(string dir) {
+    var p = new NINA.Profile.Profile("JavaScript proof (simulators only)") { Id = Guid.Parse("0a5c1b52-9f0e-4a57-8d3c-6e2f4b7c9d10") };
+    p.CameraSettings.Id = "4C0BBF74-0D95-41F6-AAD8-D6D58668CF2C"; p.CameraSettings.PixelSize = 3.76;
+    p.TelescopeSettings.Id = "ASCOM.Simulator.Telescope"; p.TelescopeSettings.FocalLength = 500; p.TelescopeSettings.TelescopeLocationSyncDirection = TelescopeLocationSyncDirection.NOSYNC;
+    p.GuiderSettings.GuiderName = "Direct_Guider"; p.GuiderSettings.SettleTime = 1;
+    p.ImageFileSettings.FilePath = @"C:\NINAJS-test-images";
+    p.PluginSettings.SetValue(Guid.Parse("5d1b8f0e-6c0f-4f0b-9a51-2f3c8a7e41d6"), "LastScript", @"\\tsclient\NINAJS\panel-demo.js");
+    using (var f = File.Create(Path.Combine(dir, p.Id + ".profile"))) new System.Runtime.Serialization.DataContractSerializer(typeof(NINA.Profile.Profile)).WriteObject(f, p);
+    var root = new SequenceRootContainer { Name = "JavaScript proof" };
+    var target = new TargetAreaContainer(); root.Add(new StartAreaContainer()); root.Add(target); root.Add(new EndAreaContainer());
+    target.Add(new ScriptContainer(null!) { Name = "JavaScript", ScriptFile = @"\\tsclient\NINAJS\nina-test.js" });
+    File.WriteAllText(Path.Combine(dir, "proof-sequence.json"), new NINA.Sequencer.Serialization.SequenceJsonConverter(Fake.Make<NINA.Sequencer.ISequencerFactory>((_, _) => null)).Serialize(root));
+}
+
+public class Where : SequenceItem {
+    public static readonly ConcurrentQueue<string> Seen = new();
+    [Newtonsoft.Json.JsonProperty] public string Tag { get; set; } = "";
+    public override object Clone() => new Where { Tag = Tag };
+    public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) { var c = NINA.Sequencer.Utility.ItemUtility.RetrieveContextCoordinates(Parent); var n = c == null ? null : Set(Parent); Seen.Enqueue(FormattableString.Invariant($"{Tag} {(c == null ? "none" : $"{n!.Target.TargetName} {c.Coordinates.RA:0.0000} {c.Coordinates.Dec:0.0000} {c.PositionAngle:0}")}")); return Task.CompletedTask; }
+    static IDeepSkyObjectContainer Set(ISequenceContainer c) => c as IDeepSkyObjectContainer ?? Set(c.Parent);
+}
+/// <summary>Takes its position from the target as NINA's SlewScopeToRaDec does.</summary>
+public class Slew : SequenceItem {
+    [Newtonsoft.Json.JsonProperty] public string Tag { get; set; } = ""; [Newtonsoft.Json.JsonProperty] public bool Inherited { get; set; }
+    [Newtonsoft.Json.JsonProperty] public NINA.Astrometry.InputCoordinates Coordinates { get; set; } = new();
+    public override object Clone() => new Slew { Tag = Tag };
+    public override void AfterParentChanged() { if (NINA.Sequencer.Utility.ItemUtility.RetrieveContextCoordinates(Parent) is { } c) { Coordinates.Coordinates = c.Coordinates; Inherited = true; } else Inherited = false; }
+    public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) { Where.Seen.Enqueue(FormattableString.Invariant($"{Tag} {Coordinates.Coordinates.RA:0.0000} {Coordinates.Coordinates.Dec:0.0000} {Inherited}")); return Task.CompletedTask; }
+}
+/// <summary>Like NINA's time and safety conditions: ends its set by itself.</summary>
+public class Gate : SequenceCondition {
+    [Newtonsoft.Json.JsonProperty] public int CloseAfterMs { get; set; } [Newtonsoft.Json.JsonProperty] public bool Shut { get; set; } [Newtonsoft.Json.JsonProperty] public bool Broken { get; set; }
+    public override object Clone() => new Gate { CloseAfterMs = CloseAfterMs, Shut = Shut, Broken = Broken };
+    public override void SequenceBlockInitialize() { if (CloseAfterMs > 0) Task.Delay(CloseAfterMs).ContinueWith(_ => { Shut = true; if (Parent?.Status == SequenceEntityStatus.RUNNING && NINA.Sequencer.Utility.ItemUtility.IsInRootContainer(Parent)) Parent.Interrupt(); }); }
+    public override bool Check(ISequenceItem p, ISequenceItem n) => Broken ? throw new Exception("no sensor") : !Shut;
+}
+public class StopAfter : SequenceCondition { [Newtonsoft.Json.JsonProperty] public int Left { get; set; }  public override object Clone() => new StopAfter { Left = Left }; public override bool Check(ISequenceItem p, ISequenceItem n) { if (n is TakeExposure) Left--; return Left >= 0; } }
+public class Fake : DispatchProxy {
+    Func<string, object?[]?, object?> f = null!;
+    public static T Make<T>(Func<string, object?[]?, object?> f) where T : class { var p = Create<T, Fake>(); ((Fake)(object)p).f = f; return p; }
+    protected override object? Invoke(MethodInfo? m, object?[]? a) {
+        var r = f(m!.Name, a); if (r != null || m.ReturnType == typeof(void)) return r;
+        if (m.ReturnType == typeof(Task)) return Task.CompletedTask;
+        if (m.ReturnType.IsInterface && !m.ReturnType.IsGenericType) return typeof(Fake).GetMethod("Make")!.MakeGenericMethod(m.ReturnType).Invoke(null, new object[] { (Func<string, object?[]?, object?>)((_, _) => null) });
+        return m.ReturnType.IsValueType ? Activator.CreateInstance(m.ReturnType) : null;
+    }
+}
+
+namespace Other { public class TakeExposure : SequenceItem { public static Action Ran = () => { }; public override object Clone() => new TakeExposure(); public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) { Ran(); return Task.CompletedTask; } } }

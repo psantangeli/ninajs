@@ -1,0 +1,108 @@
+AboveHorizonCondition|ISequenceCondition|HasDsoParent:Boolean, Data:WaitLoopData
+AltitudeCondition|ISequenceCondition|HasDsoParent:Boolean, Data:WaitLoopData
+Annotation|ISequenceItem|Text:String, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+AutoBrightnessFlat|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, KeepPanelClosed:Boolean, MinBrightness:Int32, MaxBrightness:Int32, HistogramTargetPercentage:Double, HistogramTolerancePercentage:Double, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+AutoExposureFlat|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, KeepPanelClosed:Boolean, MinExposure:Double, MaxExposure:Double, HistogramTargetPercentage:Double, HistogramTolerancePercentage:Double, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+AutofocusAfterExposures|ISequenceTrigger|AfterExposures:Int32, TriggerRunner(private):SequentialContainer
+AutofocusAfterFilterChange|ISequenceTrigger|TriggerRunner(private):SequentialContainer
+AutofocusAfterHFRIncreaseTrigger|ISequenceTrigger|Amount:Double, SampleSize:Int32, TriggerRunner(private):SequentialContainer
+AutofocusAfterTemperatureChangeTrigger|ISequenceTrigger|Amount:Double, TriggerRunner(private):SequentialContainer
+AutofocusAfterTimeTrigger|ISequenceTrigger|Amount:Double, TriggerRunner(private):SequentialContainer
+Center|ISequenceItem|Inherited:Boolean, Coordinates:InputCoordinates, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+CenterAfterDriftTrigger|ISequenceTrigger|Coordinates:InputCoordinates, DistanceArcMinutes:Double, AfterExposures:Int32, TriggerRunner(private):SequentialContainer
+CenterAndRotate|ISequenceItem|DeprecatedRotation:Double, PositionAngle:Double, Inherited:Boolean, Coordinates:InputCoordinates, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+CloseCover|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+CloseDomeShutter|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ConnectAllEquipment|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ConnectEquipment|ISequenceItem|SelectedDevice:String, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+CoolCamera|ISequenceItem|Temperature:Double, Duration:Double, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+Datatemplates|ResourceDictionary|
+DeepSkyObjectContainer|ISequenceItem,ISequenceContainer|Target:InputTarget, ExposureInfoListExpanded:Boolean, ExposureInfoList:AsyncObservableCollection`1, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+DewHeater|ISequenceItem|OnOff:Boolean, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+DisableDomeSynchronization|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+DisconnectAllEquipment|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+DisconnectEquipment|ISequenceItem|SelectedDevice:String, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+Dither|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+DitherAfterExposures|ISequenceTrigger|AfterExposures:Int32, TriggerRunner(private):SequentialContainer
+EnableDomeSynchronization|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+EndAreaContainer|ISequenceContainer|Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ExternalScript|ISequenceItem|Script:String, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+FindHome|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+FindHomeDome|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+LoopCondition|ISequenceCondition|CompletedIterations:Int32, Iterations:Int32
+LoopWhileUnsafe|ISequenceCondition|
+MeridianFlipTrigger|ISequenceTrigger|TriggerRunner(private):SequentialContainer
+MessageBox|ISequenceItem|Text:String, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+MoonAltitudeCondition|ISequenceCondition|Data:WaitLoopData
+MoonIlluminationCondition|ISequenceCondition|UserMoonIllumination:Double, Comparator:ComparisonOperatorEnum
+MoveFocuserAbsolute|ISequenceItem|Position:Int32, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+MoveFocuserByTemperature|ISequenceItem|Slope:Double, Absolute:Boolean, Intercept:Double, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+MoveFocuserRelative|ISequenceItem|RelativePosition:Int32, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+MoveRotatorMechanical|ISequenceItem|MechanicalPosition:Single, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+OpenCover|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+OpenDomeShutter|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ParallelContainer|ISequenceItem,ISequenceContainer|Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ParkDome|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ParkScope|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+ReconnectOnDownloadFailure|ISequenceTrigger|TriggerRunner(private):SequentialContainer
+ReconnectTrigger|ISequenceTrigger|SelectedDevice:String, TriggerRunner(private):SequentialContainer
+RestoreGuiding|ISequenceTrigger|TriggerRunner(private):SequentialContainer
+RunAutofocus|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SafetyMonitorCondition|ISequenceCondition|
+SaveSequence|ISequenceItem|FilePath:String, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SequenceRootContainer|ISequenceContainer|Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SequentialContainer|ISequenceItem,ISequenceContainer|Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SetBrightness|ISequenceItem|Brightness:Int32, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SetReadoutMode|ISequenceItem|Mode:Int16, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SetSwitchValue|ISequenceItem|Value:Double, SwitchIndex:Int16, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SetTracking|ISequenceItem|TrackingMode:TrackingMode, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SetUSBLimit|ISequenceItem|USBLimit:Int32, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SkyFlat|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, MinExposure:Double, MaxExposure:Double, HistogramTargetPercentage:Double, HistogramTolerancePercentage:Double, ShouldDither:Boolean, DitherPixels:Double, DitherSettleTime:Double, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+SlewDomeAzimuth|ISequenceItem|AzimuthDegrees:Double, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SlewScopeToAltAz|ISequenceItem|Coordinates:InputTopocentricCoordinates, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SlewScopeToRaDec|ISequenceItem|Inherited:Boolean, Coordinates:InputCoordinates, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SmartExposure|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+SolveAndRotate|ISequenceItem|Inherited:Boolean, DeprecatedRotation:Double, PositionAngle:Double, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SolveAndSync|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+StartAreaContainer|ISequenceContainer|Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+StartGuiding|ISequenceItem|ForceCalibration:Boolean, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+StopGuiding|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SunAltitudeCondition|ISequenceCondition|Data:WaitLoopData
+SwitchFilter|ISequenceItem|Filter:FilterInfo, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SwitchProfile|ISequenceItem|SelectedProfileId:Guid, Reconnect:Boolean, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SynchronizeDome|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+SynchronizeDomeTrigger|ISequenceTrigger|TriggerRunner(private):SequentialContainer
+TakeExposure|ISequenceItem|ExposureTime:Double, Gain:Int32, Offset:Int32, Binning:BinningMode, ImageType:String, ExposureCount:Int32, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+TakeManyExposures|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+TakeSubframeExposure|ISequenceItem|ROI:Double, ExposureTime:Double, Gain:Int32, Offset:Int32, Binning:BinningMode, ImageType:String, ExposureCount:Int32, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+TargetAreaContainer|ISequenceContainer|Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+TimeCondition|ISequenceCondition|Hours:Int32, Minutes:Int32, MinutesOffset:Int32, Seconds:Int32, SelectedProvider:IDateTimeProvider
+TimeSpanCondition|ISequenceCondition|Hours:Int32, Minutes:Int32, Seconds:Int32
+ToggleLight|ISequenceItem|OnOff:Boolean, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+TrainedDarkFlatExposure|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, KeepPanelClosed:Boolean, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+TrainedFlatExposure|ISequenceItem,ISequenceContainer|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32, KeepPanelClosed:Boolean, Name:String, Conditions(private):IList`1, IsExpanded:Boolean, Items(private):IList`1, Triggers(private):IList`1
+UnparkScope|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitForAltitude|ISequenceItem|AboveOrBelow:String, HasDsoParent:Boolean, Data:WaitLoopData, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitForMoonAltitude|ISequenceItem|Data:WaitLoopData, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitForSunAltitude|ISequenceItem|Data:WaitLoopData, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitForTime|ISequenceItem|Hours:Int32, Minutes:Int32, MinutesOffset:Int32, Seconds:Int32, SelectedProvider:IDateTimeProvider, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitForTimeSpan|ISequenceItem|Time:Double, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitUntilAboveHorizon|ISequenceItem|HasDsoParent:Boolean, Data:WaitLoopData, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WaitUntilSafe|ISequenceItem|ErrorBehavior:InstructionErrorBehavior, Attempts:Int32
+WarmCamera|ISequenceItem|Duration:Double, ErrorBehavior:InstructionErrorBehavior, Attempts:Int32

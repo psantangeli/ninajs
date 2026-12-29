@@ -1,0 +1,7 @@
+bin/
+obj/
+node_modules/
+# Built by editor/build.mjs
+plugin/editor/
+out/
+*.zip
