@@ -27,7 +27,7 @@
     </DataTemplate>
     <!-- NINA finds the options by the plugin's name -->
     <!-- NINA's switch shows no text of its own and its button no padding, so labels stand beside the one and margins inside the other -->
-    <DataTemplate x:Key="JavaScript (proof)_Options">
+    <DataTemplate x:Key="JavaScript_Options">
         <Grid DataContext="{Binding Options}" MaxWidth="760" HorizontalAlignment="Left">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>

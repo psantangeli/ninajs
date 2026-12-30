@@ -24,6 +24,20 @@ static class PanelTest {
         });
         t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); Environment.Exit(0);
     }
+    /// <summary>The parts of NINA's Markdown style that this description meets (it is in NINA.exe, not in its packages).</summary>
+    static Style MarkdownLook() => (Style)System.Windows.Markup.XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="FlowDocument">
+          <Setter Property="ColumnWidth" Value="999999" /><Setter Property="TextAlignment" Value="Left" /><Setter Property="PagePadding" Value="0" /><Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" /><Setter Property="FontSize" Value="12" />
+          <Style.Resources>
+            <Style xmlns:a="http://icsharpcode.net/sharpdevelop/avalonedit" TargetType="a:TextEditor"><Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}" /><Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" /><Setter Property="BorderThickness" Value="0,2,0,2" /><Setter Property="HorizontalScrollBarVisibility" Value="Auto" /><Setter Property="VerticalScrollBarVisibility" Value="Auto" /><Setter Property="Padding" Value="5,0,5,0" /></Style>
+            <Style TargetType="Paragraph"><Style.Triggers>
+              <Trigger Property="Tag" Value="Heading2"><Setter Property="FontSize" Value="16" /><Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" /><Setter Property="FontWeight" Value="Light" /></Trigger>
+              <Trigger Property="Tag" Value="CodeBlock"><Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}" /><Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" /><Setter Property="BorderThickness" Value="0,2,0,2" /><Setter Property="Margin" Value="5,0,5,0" /></Trigger>
+            </Style.Triggers></Style>
+            <Style TargetType="List"><Setter Property="Margin" Value="0,0,0,0" /></Style>
+          </Style.Resources>
+        </Style>
+        """);
     static async Task Go(string dir, IProfileService profile, Catalog catalog) {
         object? block = null; var busy = false;
         var camera = Fake.Make<ICameraMediator>((m, a) => { if (m == "RegisterCaptureBlock") block = a![0]; if (m == "ReleaseCaptureBlock") block = null; return m == "IsFreeToCapture" ? !busy && (block == null || block == a![0]) : null; });
@@ -48,7 +62,14 @@ static class PanelTest {
         bool Beside(string label, FrameworkElement e) => words.SingleOrDefault(x => x.Text.StartsWith(label)) is { IsVisible: true } l && Place(l).Right < Place(e).Left && Math.Abs(Place(l).Top + Place(l).Bottom - Place(e).Top - Place(e).Bottom) < 6;
         Is("each option has its label beside it, in one column", Beside("Network", ticks[0]) && Beside("File access (", ticks[1]) && Beside("Script folders", line) && Math.Abs(Place(ticks[0]).Left - Place(line).Left) < 3 && ticks[0].ActualWidth == 65);
         ticks[0].IsChecked = true; ticks[1].IsChecked = true; line.Text = dir + ";" + @"Q:\gone"; line.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)!.UpdateSource(); await Shot("options-set");
-        Is("the page changes the options", Options.NetworkAllowed && Options.FilesAllowed && Includes.Libraries.Count == 2 && opts.Note.Contains("Q:\\gone does not exist")); opts.AllowFiles = opts.AllowNetwork = false; opts.DefaultCommand.Execute(null); Is("and Default brings the folder back", line.Text == Includes.Default); foreach (var d in look) Application.Current.Resources.MergedDictionaries.Remove(d); w.Content = view; w.Width = 520;
+        Is("the page changes the options", Options.NetworkAllowed && Options.FilesAllowed && Includes.Libraries.Count == 2 && opts.Note.Contains("Q:\\gone does not exist")); opts.AllowFiles = opts.AllowNetwork = false; opts.DefaultCommand.Execute(null); Is("and Default brings the folder back", line.Text == Includes.Default); foreach (var d in look) Application.Current.Resources.MergedDictionaries.Remove(d);         // The whole page in NINA's order: name, short description, options, long description
+        var about = new[] { "GroupBox", "CheckBox", "TextBox", "TextBlock" }.Select(x => new ResourceDictionary { Source = new Uri($"pack://application:,,,/NINA.WPF.Base;component/Resources/Styles/{x}.xaml") }).ToList(); about.ForEach(Application.Current.Resources.MergedDictionaries.Add);
+        var plugin = (NinaJsPlugin)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(NinaJsPlugin)); var text = new MdXaml.MarkdownScrollViewer { Markdown = plugin.Descriptions.LongDescription, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled, MarkdownStyle = MarkdownLook() };
+        var whole = new System.Windows.Controls.StackPanel { Margin = new Thickness(12) }; foreach (var piece in new UIElement[] { new System.Windows.Controls.TextBlock { FontSize = 30, Text = plugin.Name }, new System.Windows.Controls.TextBlock { FontSize = 16, Text = plugin.Author }, new System.Windows.Controls.TextBlock { FontSize = 16, FontStyle = FontStyles.Italic, TextWrapping = TextWrapping.Wrap, Text = plugin.Descriptions.ShortDescription, Margin = new Thickness(0, 10, 0, 10) },
+            new System.Windows.Controls.GroupBox { Header = "Options", Content = new System.Windows.Controls.ContentControl { ContentTemplate = page, Content = new { Options = opts } } }, new System.Windows.Controls.GroupBox { Header = "Description", Content = text } }) whole.Children.Add(piece);
+        w.Content = whole; w.Width = 900; w.Height = 1150; await Shot("plugin-page"); string Said() => new System.Windows.Documents.TextRange(text.Document.ContentStart, text.Document.ContentEnd).Text;
+        Is("the plugin's page has its name and descriptions", plugin.Name == "JavaScript" && plugin.Descriptions.ShortDescription.StartsWith("Control NINA") && Said().Contains("Getting started") && Said().Contains("Good to know") && !Said().Contains("**") && !Said().Contains("##"));
+        about.ForEach(d => Application.Current.Resources.MergedDictionaries.Remove(d)); w.Content = view; w.Width = 520; w.Height = 640;
         await Shot("empty"); Is("nothing to run yet", !vm.CanRun && vm.CanLoad);
 
         var file = Path.Combine(dir, "ha-night.js"); File.WriteAllText(file, File.ReadAllText(Path.Combine(dir, "panel-test.js")));

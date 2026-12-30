@@ -33,7 +33,7 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 
 ## State
 
-Version 0.11.1. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
+Version 0.11.2. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
 
 ## Build
 
