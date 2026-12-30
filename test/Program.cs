@@ -39,7 +39,12 @@ Task<bool> Dither() { ev.Enqueue("dither"); return Task.FromResult(true); }
 var profile = Fake.Make<IProfileService>((m, a) => m == "get_ActiveProfile" ? Fake.Make<IProfile>((m2, _) => m2 == "get_ImageFileSettings" ? Fake.Make<IImageFileSettings>((m3, _) => m3 == "get_FilePath" ? "C:\\" : null) : null) : null);
 var saver = Fake.Make<IImageSaveMediator>((_, _) => null);
 
-var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(),
+// Named out of order and one name twice, as a real device may have them
+string[]? switchNames = null; // null: not connected
+System.Collections.ObjectModel.ReadOnlyCollection<NINA.Equipment.Interfaces.IWritableSwitch>? switchList = null;
+void Device(params string[]? names) { switchNames = names; switchList = names == null ? null : new(names.Select((n, i) => Fake.Make<NINA.Equipment.Interfaces.IWritableSwitch>((m, _) => m switch { "get_Name" => n, "get_Id" => (short)(i + 5), "get_Maximum" => 12.0, "Equals" => null, _ => null })).ToList()); }
+var switches = Fake.Make<ISwitchMediator>((m, a) => m == "GetInfo" ? new NINA.Equipment.Equipment.MySwitch.SwitchInfo { Connected = switchNames != null, WritableSwitches = switchList } : m == "SetSwitchValue" ? Do(() => ev.Enqueue(FormattableString.Invariant($"switch {a![0]} = {a[1]}"))) ?? Task.CompletedTask : null);
+var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(), new NINA.Sequencer.SequenceItem.Switch.SetSwitchValue(switches),
     new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, null!, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)) };
 var trig = new ISequenceTrigger[] { new DitherAfterExposures(guider, history, profile) };
 var conds = new ISequenceCondition[] { new LoopCondition(), new TimeSpanCondition(), new StopAfter(), new Gate(), new AltitudeCondition(profile), new AboveHorizonCondition(profile) };
@@ -65,7 +70,7 @@ if (Environment.GetEnvironmentVariable("TYPES") is { Length: > 0 } types) {
     }
     Console.WriteLine($"{set} settings set, {bad} refused"); Environment.Exit(0);
 }
-if (Environment.GetEnvironmentVariable("PANEL") is { Length: > 0 } dir) { exposureMs = 700; PanelTest.Run(dir, profile, catalog); return; }
+if (Environment.GetEnvironmentVariable("PANEL") is { Length: > 0 } dir) { Device("Mount", "Flat Panel"); exposureMs = 700; PanelTest.Run(dir, profile, catalog); return; }
 
 async Task T(string title, string js, Func<ScriptContainer, string, bool> ok, Action<SequentialContainer, ScriptContainer, CancellationTokenSource>? setup = null) {
     if (Environment.GetEnvironmentVariable("ONLY") is { Length: > 0 } only && !title.Contains(only)) return; // to run a failed test alone, again and again
@@ -103,6 +108,14 @@ await T("lines, counts and triggers are followed", D + "\nasync function shoot()
 await T("skip one instruction", X + X, (c, s) => s == "expose 1s | expose 1s" && c.Monitor.Events.Any(e => e.Result.StartsWith("skipped")) && S(c, SequenceEntityStatus.FINISHED), (o, c, t) => { exposureMs = 1500; _ = Task.Delay(900).ContinueWith(_ => c.SkipInstruction()); });
 exposureMs = 50;
 {
+    Device("Mount", "Flat Panel", "Dew A", "Dew A", "Camera");
+    await T("a switch by name", "await nina.SetSwitchValue({ Switch: 'Flat Panel', Value: 10.25 }); await nina.SetSwitchValue({ Value: 1, Switch: 'camera' }); await nina.SetSwitchValue({ SwitchIndex: 2, Value: 3 }); await nina.SetSwitchValue({ Switch: 0, Value: 4 }); await nina.SetSwitchValue({ SwitchIndex: 'Mount', Value: 5 });", (c, s) => s == "switch 1 = 10.25 | switch 4 = 1 | switch 2 = 3 | switch 0 = 4 | switch 0 = 5" && S(c, SequenceEntityStatus.FINISHED));
+    await T("switch names that do not work", "for (const s of [{ Switch: 'Flats' }, { Switch: 'Dew A' }, { Switch: 'Mount', SwitchIndex: 2 }, { Switch: 'Mount', Value: 13 }]) try { await nina.SetSwitchValue(s); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("There is no switch called \"Flats\"") && c.Log.Contains("There is: \"Mount\", \"Flat Panel\"") && c.Log.Contains("Several switches are called \"Dew A\": numbers 2, 3") && c.Log.Contains("not both") && c.Log.Contains("SetSwitchValue failed"));
+    await T("settings without names are explained", "try { await nina.SetSwitchValue(8, 0); } catch (e) { nina.log(e.message); } try { nina.triggers.DitherAfterExposures(3); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("SetSwitchValue takes one object with named settings") && c.Log.Contains("DitherAfterExposures takes one"));
+    await T("the names are offered", "nina.log(nina.list().find(e => e.name === 'SetSwitchValue').settings)", (c, s) => c.Log.Contains("\"Switch\"") && catalog.Types().Contains("Switch?: \"Mount\" | \"Flat Panel\" | \"Dew A\" | \"Camera\" | (string & {})"));
+    Device(null);
+    await T("a switch name without a device", "await nina.SetSwitchValue({ Switch: 'Mount', Value: 1 });", (c, s) => s == "" && c.Log.Contains("no switch device is connected"));
+    Device("Mount", "Flat Panel");
     var home = Directory.CreateTempSubdirectory().FullName; var mainDir = Path.GetTempPath(); Includes.Library = home;
     void W(string name, string code) { var p = Path.Combine(home, name); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, code); }
     W("shoot.js", "const SECONDS = 1;\nfunction label() { return 'lib'; }\nasync function shoot() { await nina.TakeExposure({ ExposureTime: SECONDS }); }\nclass Plan { n = 2 }\nnina.log('loaded once');");

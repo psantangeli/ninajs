@@ -15,13 +15,14 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 - A dockable panel runs a script and follows it line by line, with Pause, Step, Skip and Stop.
 - An editor (Monaco) knows all elements of your NINA. "Copy from Framing" puts the framed target or mosaic into the script.
 - A prompt under the log runs commands one by one, in a session of its own.
-- `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf). It covers version 0.6, so not the prompt.
+- Switches and filters can be given by name: `nina.SetSwitchValue({ Switch: "Flat Panel", Value: 0 })`.
+- `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf). It covers version 0.6, so not the prompt or switch names.
 
 ![The prompt](docs/pictures/prompt.png)
 
 ## State
 
-Version 0.8. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
+Version 0.8.1. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
 
 ## Build
 

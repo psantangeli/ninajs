@@ -220,7 +220,7 @@ static class PanelTest {
 
         // Completion and earlier commands
         async Task Offers(string text, params string[] want) { var (from, all) = await p.Complete(text); Is($"Tab after {text} offers {string.Join(", ", want)}", want.All(all.Contains) && all.Length < 200 && from <= text.Length); if (!want.All(all.Contains)) Console.WriteLine("   " + string.Join(", ", all)); }
-        await Offers("nina.", "TakeExposure", "triggers", "target", "atEnd"); await Offers("nina.take", "TakeExposure"); await Offers("await nina.TakeExposure({ Exp", "ExposureTime: "); await Offers("nina.triggers.", "DitherAfterExposures"); await Offers("include(\"", "lib.js", "night.js"); await Do("const camera1 = { gain: 100 }"); await Offers("camera1.", "gain"); await Offers("cam", "camera1");
+        await Offers("nina.", "TakeExposure", "triggers", "target", "atEnd"); await Offers("nina.take", "TakeExposure"); await Offers("await nina.TakeExposure({ Exp", "ExposureTime: "); await Offers("nina.triggers.", "DitherAfterExposures"); await Offers("nina.SetSwitchValue({ Switch: 'fl", "Flat Panel"); await Offers("nina.SetSwitchValue({ ", "Switch: ", "Value: "); await Offers("include(\"", "lib.js", "night.js"); await Do("const camera1 = { gain: 100 }"); await Offers("camera1.", "gain"); await Offers("cam", "camera1");
         Is("Up brings back commands", p.Older("half typed") == "const camera1 = { gain: 100 }" && p.Older("") == "nina.TakeExposure({})" && p.Newer() == "const camera1 = { gain: 100 }" && p.Newer() == "half typed" && p.Newer() == null);
         Is("they outlive NINA", Make().Prompt.Older("") == "const camera1 = { gain: 100 }");
 

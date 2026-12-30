@@ -13,6 +13,7 @@ using NINA.Sequencer.SequenceItem;
 using NINA.Sequencer.Trigger;
 using NINA.Sequencer.Utility;
 using NINA.Sequencer.Utility.DateTimeProvider;
+using NINA.Sequencer.Validations;
 using NINA.ViewModel.Sequencer;
 
 namespace NinaJs;
@@ -71,11 +72,35 @@ public class Catalog {
 
     static object Describe(object o, string kind) => new {
         name = o.GetType().Name, fullName = o.GetType().FullName, kind, plugin = o.GetType().Assembly.GetName().Name,
-        settings = Settings(o.GetType()).Select(p => p.Name).ToArray()
+        settings = Settings(o.GetType()).Select(p => p.Name).Concat(HasSwitches(o) ? ["Switch"] : []).ToArray()
     };
 
     internal static IEnumerable<System.Reflection.PropertyInfo> Settings(Type t) =>
         t.GetProperties().Where(p => p.CanWrite && p.IsDefined(typeof(JsonPropertyAttribute), true) && p.Name != "Parent");
+
+    // --- Switches by name. NINA keeps the number of a switch, which changes when the device lists its switches differently, and shows its name.
+
+    static System.Reflection.PropertyInfo? SwitchList(object o) => o.GetType().GetProperty("SwitchIndex") == null ? null : o.GetType().GetProperty("WritableSwitches");
+    internal static bool HasSwitches(object o) => SwitchList(o) != null;
+    /// <summary>The names in the order of their numbers, or null when no switch device is connected.</summary>
+    static List<string>? Switches(object entity) {
+        (entity as IValidatable)?.Validate(); // this is when NINA's element looks at the device
+        var all = (SwitchList(entity)?.GetValue(entity) as IEnumerable<NINA.Equipment.Interfaces.IWritableSwitch>)?.ToList();
+        // Without a device NINA's element has a list of 20 stand-ins
+        return all == null || all.FirstOrDefault()?.GetType().Name == "DummySwitch" ? null : all.Select(s => s.Name ?? "").ToList();
+    }
+    /// <summary>For completion: a copy is asked, so that NINA's own list of elements stays as it is.</summary>
+    internal static List<string> SwitchNames(object prototype) { try { return Switches(((ISequenceEntity)prototype).Clone())?.Where(n => n != "").Distinct().ToList() ?? []; } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); return []; } }
+    internal List<string> SwitchNames() => items.FirstOrDefault(i => Plugin(i) == "NINA.Sequencer" && HasSwitches(i)) is { } i ? SwitchNames(i) : [];
+
+    static int SwitchNumber(object entity, string name) {
+        var all = Switches(entity) ?? throw new InvalidOperationException($"The switch \"{name}\" cannot be found, because no switch device is connected");
+        var hits = Enumerable.Range(0, all.Count).Where(i => all[i] == name).ToList();
+        if (hits.Count == 0) hits = Enumerable.Range(0, all.Count).Where(i => string.Equals(all[i].Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        if (hits.Count == 1) return hits[0];
+        if (hits.Count > 1) throw new ArgumentException($"Several switches are called \"{name}\": numbers {string.Join(", ", hits)}. Choose one with SwitchIndex");
+        throw new ArgumentException($"There is no switch called \"{name}\" that can be set. There is: {string.Join(", ", all.Select(n => $"\"{n}\""))}");
+    }
 
     static T Find<T>(IEnumerable<T> all, string name, string kind) where T : notnull {
         // "Plugin:Name" names one plugin's element
@@ -121,9 +146,13 @@ public class Catalog {
         // A time span starts at one minute. { Seconds: 30 } must not become a minute and a half.
         string[] time = ["Hours", "Minutes", "Seconds"];
         if (time.Any(t => given[t] != null) && time.All(known.ContainsKey)) foreach (var t in time) given[t] ??= 0;
+        if (HasSwitches(entity)) {
+            if (given["Switch"] != null && given["SwitchIndex"] != null) throw new ArgumentException("Give either Switch or SwitchIndex, not both");
+            if ((given["Switch"] ?? given["SwitchIndex"]) is { } which) { given.Remove("Switch"); given["SwitchIndex"] = which.Type == JTokenType.String ? SwitchNumber(entity, (string)which!) : which; }
+        }
         foreach (var p in given.Properties().ToList()) {
             if (!known.TryGetValue(p.Name, out var target))
-                throw new ArgumentException($"{entity.GetType().Name} has no setting {p.Name}. It has: {string.Join(", ", known.Keys)}");
+                throw new ArgumentException($"{entity.GetType().Name} has no setting {p.Name}. It has: {string.Join(", ", known.Keys.Concat(HasSwitches(entity) ? ["Switch"] : []))}");
             // Filters may be given by name
             if (target.PropertyType == typeof(FilterInfo) && p.Value.Type == JTokenType.String) {
                 var filters = profile?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;

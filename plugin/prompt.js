@@ -141,6 +141,7 @@
     };
     let m;
     if (m = /\binclude\(\s*["'`]([^"'`]*)$/.exec(before)) return JSON.stringify({ from: before.length - m[1].length, files: m[1] });
+    if (m = /\bSwitch\s*:\s*(["'`])((?:(?!\1).)*)$/.exec(before)) return JSON.stringify({ from: before.length - m[2].length, switches: m[2] });
     // The settings of an instruction, trigger or condition
     if (m = /\b(nina(?:\.(?:triggers|conditions|when))?)\.(\w+)\(\s*\{([^{}()]*)$/.exec(before)) {
       const last = /(?:^|,)\s*([\w$]*)$/.exec(m[3]), e = last && list(kinds[m[1]]).find(x => x.name === m[2]);

@@ -100,6 +100,7 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
         if (named.TryGetValue(e.GetType(), out var id)) return id;
         id = named[e.GetType()] = Unique(e.GetType().Name + "Settings");
         var body = string.Join("\n", Catalog.Settings(e.GetType()).Where(Useful).OrderBy(p => p.Name is "ErrorBehavior" or "Attempts").Select(p => Setting(p, e, "  ")));
+        if (Catalog.HasSwitches(e)) body = $"  /** The switch by its name, instead of SwitchIndex. The names are known while the device is connected. */\n  Switch?: {string.Join(" | ", Catalog.SwitchNames(e).Select(Quote).Append("(string & {})"))};\n" + body;
         shapes.AppendLine($"interface {id} {{\n{body}\n}}"); return id;
     }
     string Unique(string name) { var id = Id(name); for (var n = 2; named.ContainsValue(id); n++) id = Id(name) + n; return id; }

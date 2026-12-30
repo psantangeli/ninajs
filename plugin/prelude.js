@@ -17,14 +17,18 @@
     finally { cur = id; }
   };
   const json = s => JSON.stringify(s ?? {});
+  const settle = (name, all) => {
+    if (all.length > 1 || all[0] != null && (typeof all[0] !== "object" || Array.isArray(all[0]))) throw new TypeError(`${name} takes one object with named settings: ${name}({ Setting: value })`);
+    return json(all[0]);
+  };
   const named = (own, f) => new Proxy(own, {
     get: (t, name) => typeof name !== "string" || name === "then" ? undefined : Object.hasOwn(t, name) ? t[name] : f(name) });
   const elements = (prefix, own) => named({
     ...own,
-    triggers: named({}, name => settings => { const t = host.AddTrigger(cur, prefix + name, json(settings)); return { remove: () => { host.RemoveTrigger(t); } }; }),
-    conditions: named({}, name => settings => Object.freeze({ condition: prefix + name, settings: settings ?? {} })),
-    when: named({}, name => settings => host.When(cur, prefix + name, json(settings))),
-  }, name => settings => { const trace = new Error().stack; return track(host.Run(cur, prefix + name, json(settings), trace), trace); });
+    triggers: named({}, name => (...settings) => { const t = host.AddTrigger(cur, prefix + name, settle(name, settings)); return { remove: () => { host.RemoveTrigger(t); } }; }),
+    conditions: named({}, name => (...settings) => { settle(name, settings); return Object.freeze({ condition: prefix + name, settings: settings[0] ?? {} }); }),
+    when: named({}, name => (...settings) => host.When(cur, prefix + name, settle(name, settings))),
+  }, name => (...settings) => { const trace = new Error().stack; return track(host.Run(cur, prefix + name, settle(name, settings), trace), trace); });
 
   const body = (f, who) => { if (typeof f !== "function") throw new TypeError(`${who} needs a function: ${who}(..., async () => { ... })`); return f; };
   const block = async (kind, settings, f) => {
