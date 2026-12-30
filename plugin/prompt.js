@@ -83,6 +83,7 @@
 
   const word = /^[A-Za-z_$][\w$]*$/;
   const known = new Map([[elements, "nina"], [elements.triggers, "nina.triggers"], [elements.conditions, "nina.conditions"], [elements.when, "nina.when"]]);
+  const devices = new Set(Object.values(elements).filter(v => typeof v === "object" && !known.has(v))); // nina.camera and the like
   const text = (v, depth, above) => {
     switch (typeof v) {
       case "string": return JSON.stringify(v);
@@ -94,6 +95,7 @@
     }
     if (v === null) return "null";
     if (known.has(v)) return `${known.get(v)}  (type ${known.get(v)}. and press Tab to see what it has)`;
+    if (devices.has(v)) { const now = v.toJSON(); return Object.keys(now).length > 1 ? text(now, depth, above) : "{ Connected: false }"; }
     if (above.includes(v)) return "[circular]";
     if (v instanceof Error) return String(v.stack ?? v).split("\n")[0];
     if (v instanceof Date) return isNaN(v) ? "Invalid Date" : `${v.toISOString()}  (${v.toLocaleString()})`;
@@ -141,6 +143,7 @@
     };
     let m;
     if (m = /\binclude\(\s*["'`]([^"'`]*)$/.exec(before)) return JSON.stringify({ from: before.length - m[1].length, files: m[1] });
+    if (m = /\bswitchValue\(\s*(["'`])((?:(?!\1).)*)$/.exec(before)) return JSON.stringify({ from: before.length - m[2].length, values: m[2] });
     if (m = /\bSwitch\s*:\s*(["'`])((?:(?!\1).)*)$/.exec(before)) return JSON.stringify({ from: before.length - m[2].length, switches: m[2] });
     // The settings of an instruction, trigger or condition
     if (m = /\b(nina(?:\.(?:triggers|conditions|when))?)\.(\w+)\(\s*\{([^{}()]*)$/.exec(before)) {
@@ -153,7 +156,7 @@
       const path = m[1].slice(0, -1), parts = path.split(".");
       if (own.call(kinds, path)) return give(m[2], [...Object.keys(path.split(".").reduce((o, k) => o[k], globalThis)).sort(), ...list(kinds[path]).map(e => e.name).sort()]);
       let o; try { o = own.call(globalThis, parts[0]) && !lexical.has(parts[0]) ? step(globalThis, parts[0]) : lexical.has(parts[0]) ? (0, eval)(parts[0]) : undefined; } catch { }
-      for (const k of parts.slice(1)) o = o == null || known.has(o) ? undefined : step(o, k);
+      for (const k of parts.slice(1)) { const next = o == null ? undefined : step(o, k); o = known.has(o) && !devices.has(next) ? undefined : next; }
       if (o == null) return give(m[2], []);
       const found = [];
       for (let p = Object(o); p && p !== Object.prototype && p !== Function.prototype && found.length < 300; p = Object.getPrototypeOf(p)) found.push(...Object.getOwnPropertyNames(p).filter(k => k !== "constructor" && word.test(k)).sort());

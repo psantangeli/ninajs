@@ -2,21 +2,31 @@ using System.ComponentModel.Composition;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
+using NINA.Equipment.Interfaces.Mediator;
 using NINA.Plugin;
 using NINA.Plugin.Interfaces;
+using NINA.WPF.Base.Interfaces.ViewModel;
 
 [assembly: Guid("5d1b8f0e-6c0f-4f0b-9a51-2f3c8a7e41d6")]
 [assembly: AssemblyTitle("JavaScript (proof)")]
 [assembly: AssemblyDescription("Runs a JavaScript file from its own panel or as part of an advanced sequence")]
 [assembly: AssemblyCompany("Proof of concept")]
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyVersion("0.10.0.0")]
+[assembly: AssemblyFileVersion("0.10.0.0")]
 [assembly: AssemblyMetadata("MinimumApplicationVersion", "3.2.0.9001")]
 
 namespace NinaJs;
 
 [Export(typeof(IPluginManifest))]
-public class NinaJsPlugin : PluginBase { }
+public class NinaJsPlugin : PluginBase {
+    /// <summary>NINA hands its equipment to plugins here. Scripts read from it.</summary>
+    [ImportingConstructor]
+    public NinaJsPlugin(ICameraMediator camera, ITelescopeMediator mount, IFocuserMediator focuser, IFilterWheelMediator wheel, IGuiderMediator guider, IRotatorMediator rotator, IDomeMediator dome,
+        IFlatDeviceMediator panel, ISafetyMonitorMediator safety, IWeatherDataMediator weather, ISwitchMediator switches, IImageHistoryVM history) => Live.Current = new Live {
+            Devices = new() { ["camera"] = camera.GetInfo, ["mount"] = mount.GetInfo, ["focuser"] = focuser.GetInfo, ["filterWheel"] = wheel.GetInfo, ["guider"] = guider.GetInfo, ["rotator"] = rotator.GetInfo, ["dome"] = dome.GetInfo,
+                ["flatPanel"] = panel.GetInfo, ["safetyMonitor"] = safety.GetInfo, ["weather"] = weather.GetInfo, ["switches"] = switches.GetInfo },
+            History = () => history };
+}
 
 [Export(typeof(ResourceDictionary))]
 public partial class Templates : ResourceDictionary { public Templates() { InitializeComponent(); } }

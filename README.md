@@ -19,6 +19,9 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 - Combined instructions take the settings of their parts: `nina.AutoExposureFlat({ Filter: "Ha", Iterations: 20, MinExposure: 0.01, MaxExposure: 15 })` takes 20 flats.
 - A trigger can run a function in place of its own action: `nina.triggers.DitherAfterExposures({ AfterExposures: 5 }, async () => { ... })`. For triggers and instructions of plugins that hold instructions, such as Powerups' WhenUnsafe, the function is those instructions. With several places, name them: `{ Instructions: async () => { ... }, ElseInstructions: async () => { ... } }`. Other triggers wait while a trigger's function runs. An error in it goes to the log, and the script goes on.
 - `await nina.template("LRGB")` runs a template saved in the sequencer, or a sequence file by its full path. `nina.templates()` lists them.
+- Live values: `nina.camera.Temperature`, `nina.mount.Altitude`, `nina.guider.RMSError.Total.Arcseconds`, `nina.weather.WindSpeed`. The devices are camera, mount, focuser, filterWheel, guider, rotator, dome, flatPanel, safetyMonitor, weather and switches, with NINA's own names for the values. Each is read anew when it is used, and NINA itself asks the devices every few seconds. Reading from a device that is not connected is an error, except for `Connected`. A value the device does not have is NaN.
+- `nina.switchValue("Flat Panel")` gives the value of a switch, also of one that can only be read.
+- `const image = await nina.lastImage()` waits until NINA has analysed and saved the last light frame or snapshot, and gives `HFR`, `Stars`, `Median`, `RMS`, `Path` and more. `nina.images()` gives all of them.
 - `nina.savedTarget("M 42")`, `nina.savedTargets()` and `await nina.planetariumTarget()` give targets as `{ name, ra, dec, rotation }`.
 - `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf).
 
@@ -26,7 +29,7 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 
 ## State
 
-Version 0.9. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
+Version 0.10. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
 
 ## Build
 

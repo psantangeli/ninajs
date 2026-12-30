@@ -212,6 +212,8 @@ static class PanelTest {
         await p.Submit("a"); vm.StopCommand.Execute(null); await Until(() => !p.Busy); await Same("a", "6");
         await p.Submit("nina.atEnd(() => nina.log('parked'))"); await Until(() => !p.Busy); await p.Submit("await new Promise(() => {})"); await Until(() => vm.Status.IsActive); await Task.Delay(300); vm.StopCommand.Execute(null); Is("one that never answers ends its session, with the cleanup", await Until(() => !p.Busy, 8000) && vm.Journal.Lines.Any(e => e.Text == "parked") && vm.Journal.Lines.Any(e => e.Text.StartsWith("The command did not stop"))); await Same("typeof a", "\"undefined\"");
 
+        await Same("nina.focuser", "{ Connected: false }"); await Same("nina.rotator.Position", "12.3"); Is("a device shows its values", (await Do("nina.camera")).Contains("CoolerPower: NaN"));
+
         // Reset
         await Do("const z = 1; include('lib'); nina.triggers.DitherAfterExposures({ AfterExposures: 1 })"); await Same("nina.atEnd(async () => { await nina.TakeExposure({ ExposureTime: 1 }); nina.log('bye'); })", "This runs when the session is reset"); vm.Journal.Lines.Clear();
         await p.Reset(); Is("Reset runs what atEnd was given", string.Join("|", vm.Journal.Lines.Select(e => e.Text)) == "Reset|Cleaning up|TakeExposure  ExposureTime 1|bye|New session" && !p.Busy && block == null); await Shot("reset");
@@ -220,7 +222,7 @@ static class PanelTest {
 
         // Completion and earlier commands
         async Task Offers(string text, params string[] want) { var (from, all) = await p.Complete(text); Is($"Tab after {text} offers {string.Join(", ", want)}", want.All(all.Contains) && all.Length < 200 && from <= text.Length); if (!want.All(all.Contains)) Console.WriteLine("   " + string.Join(", ", all)); }
-        await Offers("nina.", "TakeExposure", "triggers", "target", "atEnd", "template", "savedTarget", "planetariumTarget"); await Offers("nina.take", "TakeExposure"); await Offers("await nina.TakeExposure({ Exp", "ExposureTime: "); await Offers("nina.triggers.", "DitherAfterExposures"); await Offers("nina.SetSwitchValue({ Switch: 'fl", "Flat Panel"); await Offers("nina.AutoExposureFlat({ It", "Iterations: "); await Offers("nina.SetSwitchValue({ ", "Switch: ", "Value: "); await Offers("include(\"", "lib.js", "night.js"); await Do("const camera1 = { gain: 100 }"); await Offers("camera1.", "gain"); await Offers("cam", "camera1");
+        await Offers("nina.", "TakeExposure", "triggers", "target", "atEnd", "template", "savedTarget", "planetariumTarget", "camera", "lastImage"); await Offers("nina.camera.", "Temperature", "Gain"); await Offers("nina.switchValue('fl", "Flat Panel"); await Offers("nina.take", "TakeExposure"); await Offers("await nina.TakeExposure({ Exp", "ExposureTime: "); await Offers("nina.triggers.", "DitherAfterExposures"); await Offers("nina.SetSwitchValue({ Switch: 'fl", "Flat Panel"); await Offers("nina.AutoExposureFlat({ It", "Iterations: "); await Offers("nina.SetSwitchValue({ ", "Switch: ", "Value: "); await Offers("include(\"", "lib.js", "night.js"); await Do("const camera1 = { gain: 100 }"); await Offers("camera1.", "gain"); await Offers("cam", "camera1");
         Is("Up brings back commands", p.Older("half typed") == "const camera1 = { gain: 100 }" && p.Older("") == "nina.TakeExposure({})" && p.Newer() == "const camera1 = { gain: 100 }" && p.Newer() == "half typed" && p.Newer() == null);
         Is("they outlive NINA", Make().Prompt.Older("") == "const camera1 = { gain: 100 }");
 

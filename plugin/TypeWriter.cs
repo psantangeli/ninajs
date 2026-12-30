@@ -15,7 +15,7 @@ namespace NinaJs;
 /// Describes everything a script can call as TypeScript declarations, for completion and checking in the editor.
 /// It is made from the elements NINA has loaded, so it covers whichever plugins are installed.
 /// </summary>
-public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISequenceTrigger> triggers, IReadOnlyList<ISequenceCondition> conditions, IReadOnlyList<string> filters, IReadOnlyList<string>? profiles = null, IReadOnlyList<string>? templates = null) {
+public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISequenceTrigger> triggers, IReadOnlyList<ISequenceCondition> conditions, IReadOnlyList<string> filters, IReadOnlyList<string>? profiles = null, IReadOnlyList<string>? templates = null, IReadOnlyList<string>? switches = null) {
     readonly Dictionary<Type, string> named = new();
     readonly StringBuilder shapes = new();
 
@@ -58,6 +58,7 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
         b.AppendLine("  /** The names of the saved templates. */\n  templates(): string[];");
         b.AppendLine("  /** A target from the target list of NINA's sequencer page: `const imagingTarget = nina.savedTarget(\"M 42\");` */\n  savedTarget(name: string): NinaTarget;\n  /** Every target of that list. */\n  savedTargets(): NinaTarget[];");
         b.AppendLine("  /** What is selected now in the planetarium program that NINA's options name, such as Stellarium. */\n  planetariumTarget(): Promise<NinaTarget>;");
+        var (members, live) = Live.Types(switches ?? []); b.Append(members); shapes.Append(live);
         b.AppendLine("  /** Writes to the panel's history and to NINA's log. */\n  log(...values: any[]): void;");
         b.AppendLine("  /** Fills the panel's progress bar: `nina.progress(3, 10, \"Ha\")`. */\n  progress(done: number, total: number, text?: string): void;");
         b.AppendLine("  /** Every element this NINA has, with its plugin and settings. */\n  list(): { name: string; fullName: string; kind: \"instruction\" | \"trigger\" | \"condition\"; plugin: string; settings: string[] }[];");

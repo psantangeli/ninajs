@@ -376,6 +376,11 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         public string SavedTarget(string name) => Newtonsoft.Json.JsonConvert.SerializeObject(Plain(run.Known.Target1(name)));
         public async Task<string> Planetarium() => Newtonsoft.Json.JsonConvert.SerializeObject(Plain(await run.Known.Planetarium()));
         static object Plain(FramedTarget t) => new { name = t.Name, ra = t.Ra, dec = t.Dec, rotation = t.Rotation };
+        public string LiveNames() => Live.Names();
+        public string Read(string device, string name) => run.Known.Live.Read(device, name);
+        public string SwitchValue(string name) => run.Known.Live.SwitchValue(name);
+        public string Images() => run.Known.Live.Images();
+        public Task<string> LastImage(int ctx) { var s = run.At(run.EnsureOpen(ctx)); return run.Known.Live.LastImage(s.Token); }
         public object AddTrigger(int ctx, string name, string json, string functions) => new TriggerHandle(run.AddTrigger(ctx, name, json, functions));
         public void RemoveTrigger(object trigger) { if (trigger is TriggerHandle h) run.RemoveTrigger(h.Trigger); }
         public bool When(int ctx, string name, string json) => run.When(ctx, name, json);

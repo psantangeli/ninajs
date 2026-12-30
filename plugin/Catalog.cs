@@ -38,6 +38,10 @@ public partial class Catalog {
         return new Catalog(f.Items.Concat(f.Container), f.Triggers, f.Conditions, profile) { Factory = f };
     });
 
+    readonly Live? live;
+    /// <summary>What scripts can read from the equipment.</summary>
+    public Live Live { get => live ?? Live.Current ?? throw new InvalidOperationException("NINA gave the plugin no access to the equipment's values"); init => live = value; }
+
     public ISequenceItem Item(string name, string json) => Item(name, json, null);
     public ISequenceTrigger Trigger(string name, string json) => Trigger(name, json, null);
     internal ISequenceItem Item(string name, string json, IReadOnlyDictionary<string, FunctionItem>? functions) => (ISequenceItem)Fill(Configure((ISequenceItem)Find(items, name, "instruction").Clone(), json), functions);
@@ -69,7 +73,7 @@ public partial class Catalog {
         try { filters = profile?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters?.Select(f => f.Name).Where(n => !string.IsNullOrEmpty(n)).ToList() ?? filters; } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); }
         var profiles = new List<string>();
         try { profiles = profile?.Profiles?.Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)).ToList() ?? profiles; } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); }
-        return new TypeWriter(items, triggers, conditions, filters, profiles, Templates()).Write();
+        return new TypeWriter(items, triggers, conditions, filters, profiles, Templates(), (live ?? Live.Current)?.SwitchNames()).Write();
     }
 
     public string List() => JsonConvert.SerializeObject(

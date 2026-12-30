@@ -39,6 +39,7 @@ public partial class ScriptRun {
         var o = JObject.Parse((string)prompt!.InvokeMethod("complete", before)); var from = (int)o["from"]!;
         if ((string?)o["files"] is { } typed) return (from, Includes.Available(script).Concat(File.Exists(script) ? [Path.GetFileName(script)!] : []).Where(f => f.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToArray());
         if ((string?)o["switches"] is { } part) return (from, catalog.SwitchNames().Where(n => n.StartsWith(part, StringComparison.OrdinalIgnoreCase)).ToArray());
+        if ((string?)o["values"] is { } value) return (from, catalog.Live.SwitchNames().Where(n => n.StartsWith(value, StringComparison.OrdinalIgnoreCase)).ToArray());
         return (from, o["options"]!.Select(x => (string)x!).ToArray());
     }
 

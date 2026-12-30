@@ -44,6 +44,18 @@
     return g.functions === "{}" ? run : run.finally(g.drop);
   });
 
+  // What the equipment reports, read anew each time: nina.camera.Temperature. A wrong name is an error, or a loop could wait for it forever.
+  const read = text => JSON.parse(text, (_, v) => v && typeof v === "object" ? "$n" in v ? Number(v.$n) : "$d" in v ? new Date(v.$d) : v : v);
+  const devices = {};
+  for (const [device, names] of Object.entries(JSON.parse(host.LiveNames()))) {
+    const own = {}, get = name => read(host.Read(device, name));
+    for (const name of names) Object.defineProperty(own, name, { enumerable: true, get: () => get(name) });
+    Object.defineProperty(own, "toJSON", { value: () => Object.fromEntries((get("Connected") ? names : ["Connected"]).map(n => [n, get(n)])) });
+    devices[device] = new Proxy(Object.preventExtensions(own), {
+      get: (t, name) => { if (typeof name !== "string" || name in t || name === "then") return t[name]; throw new TypeError(`nina.${device} has no value ${name}. It has: ${names.join(", ")}`); },
+      set: (t, name) => { throw new TypeError(`nina.${device}.${String(name)} can only be read. Instructions change the equipment`); } });
+  }
+
   const body = (f, who) => { if (typeof f !== "function") throw new TypeError(`${who} needs a function: ${who}(..., async () => { ... })`); return f; };
   const block = async (kind, settings, f) => {
     const outer = cur;
@@ -78,6 +90,11 @@
     savedTarget: name => JSON.parse(host.SavedTarget(String(name))),
     savedTargets: () => JSON.parse(host.Targets()),
     planetariumTarget: async () => JSON.parse(await track(host.Planetarium(), new Error().stack)),
+    ...devices,
+    switchValue: name => read(host.SwitchValue(String(name))),
+    // The last light frame, once NINA has analysed and saved it, and all of them
+    lastImage: async () => read(await track(host.LastImage(cur), new Error().stack)),
+    images: () => read(host.Images()),
     from: plugin => elements(plugin + ":", {}),
 
     target: async (name, where, f) => {
