@@ -21,14 +21,28 @@
     if (all.length > 1 || all[0] != null && (typeof all[0] !== "object" || Array.isArray(all[0]))) throw new TypeError(`${name} takes one object with named settings: ${name}({ Setting: value })`);
     return json(all[0]);
   };
+  // Functions of the script that stand for the instructions the user would put into an element. NINA gets their numbers.
+  const functions = new Map(); let last = 0;
+  const keep = f => { functions.set(++last, f); return last; };
+  // Settings, then perhaps a function: X({ ... }), X({ ... }, async () => { ... }) or X(async () => { ... })
+  const given = (name, all) => {
+    const own = {}, rest = [...all]; let ids = [];
+    if (typeof rest[0] !== "function" && typeof rest[1] === "function" && rest.length === 2 || typeof rest[0] === "function" && rest.length === 1) ids.push(own[""] = keep(rest.pop()));
+    const text = settle(name, rest);
+    for (const [k, v] of Object.entries(rest[0] ?? {})) if (typeof v === "function") ids.push(own[k] = keep(v));
+    return { json: text, functions: JSON.stringify(own), drop: () => { for (const i of ids) functions.delete(i); } };
+  };
   const named = (own, f) => new Proxy(own, {
     get: (t, name) => typeof name !== "string" || name === "then" ? undefined : Object.hasOwn(t, name) ? t[name] : f(name) });
   const elements = (prefix, own) => named({
     ...own,
-    triggers: named({}, name => (...settings) => { const t = host.AddTrigger(cur, prefix + name, settle(name, settings)); return { remove: () => { host.RemoveTrigger(t); } }; }),
+    triggers: named({}, name => (...settings) => { const g = given(name, settings), t = host.AddTrigger(cur, prefix + name, g.json, g.functions); return { remove: () => { host.RemoveTrigger(t); } }; }),
     conditions: named({}, name => (...settings) => { settle(name, settings); return Object.freeze({ condition: prefix + name, settings: settings[0] ?? {} }); }),
     when: named({}, name => (...settings) => host.When(cur, prefix + name, settle(name, settings))),
-  }, name => (...settings) => { const trace = new Error().stack; return track(host.Run(cur, prefix + name, settle(name, settings), trace), trace); });
+  }, name => (...settings) => {
+    const trace = new Error().stack, g = given(name, settings), run = track(host.Run(cur, prefix + name, g.json, trace, g.functions), trace);
+    return g.functions === "{}" ? run : run.finally(g.drop);
+  });
 
   const body = (f, who) => { if (typeof f !== "function") throw new TypeError(`${who} needs a function: ${who}(..., async () => { ... })`); return f; };
   const block = async (kind, settings, f) => {
@@ -58,6 +72,12 @@
     log: (...a) => { host.Log(a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ")); },
     progress: (done, total, text) => { host.Progress(done, total, text ?? ""); },   // fills the panel's progress bar
     list: () => JSON.parse(host.List()),
+    // A template saved on NINA's sequencer page, or a sequence file by its full path, run as one instruction
+    template: name => { const trace = new Error().stack; return track(host.Template(cur, String(name), trace), trace); },
+    templates: () => JSON.parse(host.Templates()),
+    savedTarget: name => JSON.parse(host.SavedTarget(String(name))),
+    savedTargets: () => JSON.parse(host.Targets()),
+    planetariumTarget: async () => JSON.parse(await track(host.Planetarium(), new Error().stack)),
     from: plugin => elements(plugin + ":", {}),
 
     target: async (name, where, f) => {
@@ -88,5 +108,5 @@
   });
   // JavaScript's own console writes nowhere in here
   for (const k of ["log", "info", "warn", "error", "debug"]) console[k] = nina.log;
-  return { outside: () => { cur = 0; }, runAtEnd: async (id, n, block) => { const key = id + "/" + n, f = atEnd.get(key); atEnd.delete(key); cur = block; await f(); } };
+  return { call: async (n, block) => { cur = block; await functions.get(n)(); }, outside: () => { cur = 0; }, runAtEnd: async (id, n, block) => { const key = id + "/" + n, f = atEnd.get(key); atEnd.delete(key); cur = block; await f(); } };
 })

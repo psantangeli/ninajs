@@ -33,5 +33,7 @@ sealed class Scope {
     public bool Cleanup;
     /// <summary>The time limits of the functions given to nina.atEnd, in the order they were given.</summary>
     public readonly List<double> AtEnd = new();
+    /// <summary>A function given to a trigger. Other triggers and the conditions around it wait until it is done.</summary>
+    public bool Quiet;
     public Task? Closing;
 }

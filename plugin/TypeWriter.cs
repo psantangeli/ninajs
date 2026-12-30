@@ -15,7 +15,7 @@ namespace NinaJs;
 /// Describes everything a script can call as TypeScript declarations, for completion and checking in the editor.
 /// It is made from the elements NINA has loaded, so it covers whichever plugins are installed.
 /// </summary>
-public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISequenceTrigger> triggers, IReadOnlyList<ISequenceCondition> conditions, IReadOnlyList<string> filters) {
+public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISequenceTrigger> triggers, IReadOnlyList<ISequenceCondition> conditions, IReadOnlyList<string> filters, IReadOnlyList<string>? profiles = null, IReadOnlyList<string>? templates = null) {
     readonly Dictionary<Type, string> named = new();
     readonly StringBuilder shapes = new();
 
@@ -54,11 +54,15 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
               /** Runs the function when the current block or the script ends, however it ends. After Stop it may take `minutes`, at first 30. The last one added runs first. */
               atEnd(cleanup: () => Promise<any>, options?: { minutes?: number }): void;
             """);
+        b.AppendLine($"  /** Runs a template saved on NINA's sequencer page, or a sequence file by its full path. Inside `nina.target`, a template with an empty target gets that one. */\n  template(name: {string.Join(" | ", (templates ?? []).Select(Quote).Append("(string & {})"))}): Promise<\"FINISHED\" | \"SKIPPED\">;");
+        b.AppendLine("  /** The names of the saved templates. */\n  templates(): string[];");
+        b.AppendLine("  /** A target from the target list of NINA's sequencer page: `const imagingTarget = nina.savedTarget(\"M 42\");` */\n  savedTarget(name: string): NinaTarget;\n  /** Every target of that list. */\n  savedTargets(): NinaTarget[];");
+        b.AppendLine("  /** What is selected now in the planetarium program that NINA's options name, such as Stellarium. */\n  planetariumTarget(): Promise<NinaTarget>;");
         b.AppendLine("  /** Writes to the panel's history and to NINA's log. */\n  log(...values: any[]): void;");
         b.AppendLine("  /** Fills the panel's progress bar: `nina.progress(3, 10, \"Ha\")`. */\n  progress(done: number, total: number, text?: string): void;");
         b.AppendLine("  /** Every element this NINA has, with its plugin and settings. */\n  list(): { name: string; fullName: string; kind: \"instruction\" | \"trigger\" | \"condition\"; plugin: string; settings: string[] }[];");
         foreach (var p in plugins) b.AppendLine($"  /** The elements that come from {Doc(p)}. */\n  from(plugin: {Quote(p)}): {Id("From_" + p)};");
-        b.AppendLine("}\ninterface NinaTrigger { /** Takes the trigger away before its block ends. */ remove(): void }\ninterface NinaCondition { readonly condition: string; readonly settings: object }");
+        b.AppendLine("}\ninterface NinaTrigger { /** Takes the trigger away before its block ends. */ remove(): void }\ninterface NinaTarget { name: string; ra: string; dec: string; rotation: number }\ninterface NinaCondition { readonly condition: string; readonly settings: object }");
         // The plain name is NINA's own element, or the only one with that name: the same rule the script runs by
         Interface(b, "NinaInstructions", Plain(items), "instruction");
         Interface(b, "NinaTriggers", Plain(triggers), "trigger");
@@ -84,8 +88,11 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
         foreach (var e in elements.GroupBy(x => x.GetType().Name).Select(g => g.First()).OrderBy(x => x.GetType().Name)) {
             var s = (ISequenceEntity)(object)e;
             var doc = new List<string> { "**" + Try(() => s.Name, e.GetType().Name) + "**", Try(() => s.Description, ""), $"_{Catalog.Plugin(e)}{(Try(() => s.Category, "") is { Length: > 0 } c ? ", " + c : "")}_" };
+            if (kind is "trigger" or "instruction" && Catalog.TakesFunction(e) is { } use) doc.Insert(Math.Min(2, doc.Count), use);
             b.Append("  /** ").Append(string.Join("\n   *\n   * ", doc.Where(d => d != "").Select(Doc))).AppendLine(" */");
-            b.Append($"  {e.GetType().Name}(settings?: {SettingsOf(e)}): ").Append(kind switch { "trigger" => "NinaTrigger", "condition" => "NinaCondition", "when" => "boolean", _ => "Promise<\"FINISHED\" | \"SKIPPED\">" }).AppendLine(";");
+            var result = kind switch { "trigger" => "NinaTrigger", "condition" => "NinaCondition", "when" => "boolean", _ => "Promise<\"FINISHED\" | \"SKIPPED\">" };
+            var function = kind is "trigger" or "instruction" && Catalog.TakesFunction(e) != null;
+            b.AppendLine($"  {e.GetType().Name}(settings?: {SettingsOf(e)}{(function ? " | (() => any), run?: () => any" : "")}): {result};");
         }
         b.AppendLine("}");
     }
@@ -100,6 +107,7 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
         if (named.TryGetValue(e.GetType(), out var id)) return id;
         id = named[e.GetType()] = Unique(e.GetType().Name + "Settings");
         var body = string.Join("\n", Catalog.Offered(e).Where(s => Useful(s.Setting)).OrderBy(s => s.Setting.Name is "ErrorBehavior" or "Attempts").Select(s => Setting(s.Setting, s.Of, "  ", s.Of == e ? "" : About(s.Of, s.Setting.Name))));
+        foreach (var p in Catalog.Sets(e)) body += $"\n  /** Instructions inside, as a function. */\n  {p.Name}?: () => any;";
         if (Catalog.HasSwitches(e)) body = $"  /** The switch by its name, instead of SwitchIndex. The names are known while the device is connected. */\n  Switch?: {string.Join(" | ", Catalog.SwitchNames(e).Select(Quote).Append("(string & {})"))};\n" + body;
         shapes.AppendLine($"interface {id} {{\n{body}\n}}"); return id;
     }
@@ -123,6 +131,7 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
     string Of(PropertyInfo p, object? owner) {
         if (p.PropertyType == typeof(string) && owner != null && Choices(p, owner) is { Count: > 0 } c) return string.Join(" | ", c.Select(Quote)) + " | (string & {})";
         if (p.PropertyType == typeof(NINA.Sequencer.Utility.DateTimeProvider.IDateTimeProvider) && owner != null) return Try(() => string.Join(" | ", Catalog.Providers(owner).Select(d => Quote(Catalog.ProviderName(d)))), "") is { Length: > 0 } l ? l : "string";
+        if (p.Name == "SelectedProfileId" && profiles is { Count: > 0 }) return string.Join(" | ", profiles.Distinct().Select(Quote)) + " | (string & {})";
         return Of(p.PropertyType);
     }
     /// <summary>NINA keeps the choices of a text setting beside it: ImageType has ImageTypes, SelectedDevice has Devices.</summary>

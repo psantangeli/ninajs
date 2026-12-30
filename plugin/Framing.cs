@@ -18,11 +18,12 @@ public record Framed(string Name, bool Mosaic, FramedTarget[] Targets) {
         var panel = Loc.Instance?["LblPanel"] is { Length: > 0 } p && !p.Contains("LblPanel") ? p : "Panel";
         var mosaic = all.Count > 1;
         var targets = all.OrderBy(r => r.Id).Select(r => {
-            var c = r.Coordinates.Transform(Epoch.J2000);
-            return new FramedTarget(r.Id > 0 ? $"{name} {panel} {r.Id}" : name, Hours(c.RA), Degrees(c.Dec), Angle(r.DSOPositionAngle));
+            return Write(r.Id > 0 ? $"{name} {panel} {r.Id}" : name, r.Coordinates, r.DSOPositionAngle);
         }).ToArray();
         return new(name, mosaic, targets);
     }
+
+    internal static FramedTarget Write(string name, Coordinates at, double angle) { var c = at.Transform(Epoch.J2000); return new(name, Hours(c.RA), Degrees(c.Dec), Angle(angle)); }
 
     // Rounded once, as a whole number of the last digit, so 59.999 seconds never becomes 60
     static string Hours(double hours) { var t = (long)Math.Round(hours * 360000) % 8640000; if (t < 0) t += 8640000; return Parts(t, 100, "00"); }

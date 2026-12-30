@@ -24,7 +24,7 @@ if (args.Length > 0) { MakeFiles(args[0]); MakeRigProfile(args[0], "flip-test");
 // Real NINA 3.2 sequencer and instructions; only the equipment behind them is faked.
 var ev = new ConcurrentQueue<string>();
 var hist = new List<NINA.WPF.Base.Model.ImageHistoryPoint>();
-var history = Fake.Make<IImageHistoryVM>((m, a) => m switch { "get_ImageHistory" => Hist(m), "Add" => Do(() => hist.Add(new NINA.WPF.Base.Model.ImageHistoryPoint(hist.Count + 1, null, "LIGHT"))), _ => null });
+var history = Fake.Make<IImageHistoryVM>((m, a) => m switch { "get_ImageHistory" => Hist(m), "get_AutoFocusPoints" => Activator.CreateInstance(typeof(IImageHistoryVM).GetProperty("AutoFocusPoints")!.PropertyType), "Add" => Do(() => hist.Add(new NINA.WPF.Base.Model.ImageHistoryPoint(hist.Count + 1, null, "LIGHT"))), _ => null });
 object? Do(Action x) { x(); return null; }
 object Hist(string _) => typeof(IImageHistoryVM).GetProperty("ImageHistory")!.PropertyType.IsInstanceOfType(hist) ? hist : Activator.CreateInstance(typeof(NINA.Core.Utility.AsyncObservableCollection<>).MakeGenericType(typeof(NINA.WPF.Base.Model.ImageHistoryPoint)), hist)!;
 var failNext = false; var exposureMs = 50;
@@ -58,7 +58,9 @@ object? Panel(string m, object?[]? a) {
     return Task.CompletedTask;
 }
 var cover = Fake.Make<IFlatDeviceMediator>(Panel);
-var profile = Fake.Make<IProfileService>((m, a) => m == "get_ActiveProfile" ? Fake.Make<IProfile>((m2, _) => m2 == "get_ImageFileSettings" ? Fake.Make<IImageFileSettings>((m3, _) => m3 == "get_FilePath" ? "C:\\" : null) : m2 == "get_FilterWheelSettings" ? Fake.Make<IFilterWheelSettings>((m3, _) => m3 == "get_FilterWheelFilters" ? filters : null) : null) : null);
+var saved = Directory.CreateTempSubdirectory().FullName;
+var profile = Fake.Make<IProfileService>((m, a) => m == "get_ActiveProfile" ? Fake.Make<IProfile>((m2, _) => m2 == "get_ImageFileSettings" ? Fake.Make<IImageFileSettings>((m3, _) => m3 == "get_FilePath" ? "C:\\" : null) : m2 == "get_FilterWheelSettings" ? Fake.Make<IFilterWheelSettings>((m3, _) => m3 == "get_FilterWheelFilters" ? filters : null) : m2 == "get_SequenceSettings" ? Fake.Make<ISequenceSettings>((m3, _) => m3 == "get_SequencerTemplatesFolder" ? Path.Combine(saved, "templates") : m3 == "get_SequencerTargetsFolder" ? Path.Combine(saved, "targets") : null) : null)
+    : m == "get_Profiles" ? new NINA.Core.Utility.AsyncObservableCollection<NINA.Profile.ProfileMeta>(new[] { new NINA.Profile.ProfileMeta { Name = "Thirteen", Id = Guid.Parse("11111111-1111-1111-1111-111111111111") }, new NINA.Profile.ProfileMeta { Name = "Travel", Id = Guid.Parse("22222222-2222-2222-2222-222222222222") } }) : null);
 var saver = Fake.Make<IImageSaveMediator>((_, _) => null);
 
 // Named out of order and one name twice, as a real device may have them
@@ -66,14 +68,17 @@ string[]? switchNames = null; // null: not connected
 System.Collections.ObjectModel.ReadOnlyCollection<NINA.Equipment.Interfaces.IWritableSwitch>? switchList = null;
 void Device(params string[]? names) { switchNames = names; switchList = names == null ? null : new(names.Select((n, i) => Fake.Make<NINA.Equipment.Interfaces.IWritableSwitch>((m, _) => m switch { "get_Name" => n, "get_Id" => (short)(i + 5), "get_Maximum" => 12.0, "Equals" => null, _ => null })).ToList()); }
 var switches = Fake.Make<ISwitchMediator>((m, a) => m == "GetInfo" ? new NINA.Equipment.Equipment.MySwitch.SwitchInfo { Connected = switchNames != null, WritableSwitches = switchList } : m == "SetSwitchValue" ? Do(() => ev.Enqueue(FormattableString.Invariant($"switch {a![0]} = {a[1]}"))) ?? Task.CompletedTask : null);
+string? selected = "M 42"; // in the planetarium program
+var stars = Fake.Make<NINA.Equipment.Interfaces.IPlanetariumFactory>((_, _) => Fake.Make<NINA.Equipment.Interfaces.IPlanetarium>((m, _) => m switch { "get_Name" => "Stars", "GetTarget" => selected == null ? Task.FromException<NINA.Astrometry.DeepSkyObject>(new NINA.Equipment.Exceptions.PlanetariumObjectNotSelectedException()) : Task.FromResult(new NINA.Astrometry.DeepSkyObject(selected, new NINA.Astrometry.Coordinates(NINA.Astrometry.Angle.ByHours(5.5), NINA.Astrometry.Angle.ByDegree(-5.25), NINA.Astrometry.Epoch.J2000), null)), _ => null }));
 var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(), new CopyStart(), new NINA.Sequencer.SequenceItem.Switch.SetSwitchValue(switches),
-    new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, null!, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)),
+    new NINA.Sequencer.SequenceItem.Guider.Dither(guider, profile), new OnceOnly(), new Pick(), new SequentialContainer(), new StartAreaContainer(), new TargetAreaContainer(), new EndAreaContainer(), new SequenceRootContainer(),
+    new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, stars, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)),
    new NINA.Sequencer.SequenceItem.FlatDevice.AutoExposureFlat(profile, camera, imaging, saver, history, wheel, cover), new SmartExposure(profile, camera, imaging, saver, history, wheel, guider), new TakeManyExposures(profile, camera, imaging, saver, history),
     new NINA.Sequencer.SequenceItem.FlatDevice.TrainedFlatExposure(profile, camera, imaging, saver, history, wheel, cover) };
-var trig = new ISequenceTrigger[] { new DitherAfterExposures(guider, history, profile) };
+var trig = new ISequenceTrigger[] { new DitherAfterExposures(guider, history, profile), new WhenLost(), new OwnFlip(), new DIYTrigger(), new NINA.Sequencer.Trigger.Autofocus.AutofocusAfterTimeTrigger(profile, history, camera, wheel, Fake.Make<IFocuserMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFocuser.FocuserInfo { Connected = true } : null), null!) };
 var conds = new ISequenceCondition[] { new LoopCondition(), new TimeSpanCondition(), new StopAfter(), new Gate(), new AltitudeCondition(profile), new AboveHorizonCondition(profile) };
-var trace = Where.Seen;
-var catalog = new Catalog(items, trig, conds, profile);
+var trace = Where.Seen; OwnFlip.Ran = x => ev.Enqueue(x);
+var catalog = new Catalog(items, trig, conds, profile) { Factory = new Elements(items, trig, conds) };
 int failed = 0;
 // Earth's rotation offset normally comes from NINA's database, which the test does not have
 typeof(NINA.Astrometry.AstroUtil).GetField("DeltaUTReference", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, DateTime.UtcNow.Date);
@@ -147,6 +152,58 @@ exposureMs = 50;
         await T($"folders checked in the background, {src} and {dst} ms", "await nina.CopyStart({ Src: 'C:/a', Dst: 'C:/b' }); await nina.TakeExposure({ ExposureTime: 1 });", (c, s) => s == "copy C:/a to C:/b | expose 1s" && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => { CopyStart.Ran = x => ev.Enqueue(x); CopyStart.Slow = p => p == "C:/a" ? src : dst; });
     await T("a folder that is not there still fails", "try { await nina.CopyStart({ Src: 'C:/a', Dst: 'C:/missing' }); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("CopyStart failed: destination folder does not exist"), (o, c, _) => CopyStart.Slow = p => 20);
     await T("Stop while a folder is checked", "await nina.CopyStart({ Src: 'C:/a', Dst: 'C:/missing' });", (c, s) => s == "" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(1500));
+    // Functions in place of the instructions that NINA's page lets the user put in
+    const string Two = "for (let i = 0; i < 2; i++) " + X;
+    await T("a function in place of a trigger's action", "nina.triggers.DitherAfterExposures({ AfterExposures: 2 }, async () => { nina.log('fn'); await nina.Where({ Tag: 'f' }); });\nfor (let i = 0; i < 5; i++) " + X, (c, s) => !s.Contains("dither") && trace.Count == 2 && c.Log.Split(" fn").Length == 3 && S(c, SequenceEntityStatus.FINISHED));
+    await T("the function sees the target", "nina.triggers.DitherAfterExposures({ AfterExposures: 1 }, async () => { await nina.Where({ Tag: 'f' }); });\nawait nina.target('M31', { ra: '00:42:44', dec: '+41:16:09' }, async () => { " + Two + "; });", (c, s) => trace.Count == 1 && trace.First().Contains("M31"));
+    await T("other triggers wait for a function", D + "\nnina.triggers.WhenLost({ Every: 1, Instructions: async () => { " + X + X + " } });\n" + X + "\n" + X, (c, s) => s == "expose 1s | expose 1s | expose 1s | dither | expose 1s | expose 1s | expose 1s");
+    await T("a function as a trigger's own instructions", "nina.triggers.WhenLost({ Every: 1 }, async () => { await nina.Where({ Tag: 'w' }); });\n" + Two, (c, s) => trace.Count >= 1 && s == "expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED));
+    await T("a function replaces a plugin's own list", "nina.triggers.OwnFlip(async () => { await nina.Where({ Tag: 'flip' }); });\n" + X, (c, s) => trace.Count == 1 && s == "before flip | after flip | expose 1s" && S(c, SequenceEntityStatus.FINISHED));
+    await T("a trigger that holds a trigger is explained", "try { nina.triggers.DIYTrigger(async () => {}); } catch (e) { nina.log(e.message); }", (c, s) => c.Log.Contains("Give the function to the trigger"));
+    await T("a time trigger with a function counts from the last autofocus", "nina.triggers.AutofocusAfterTimeTrigger({ Amount: 0.01 }, async () => { await nina.Where({ Tag: 'af' }); });\nfor (let i = 0; i < 2; i++) { await nina.WaitForTimeSpan({ Time: 1 }); " + X + X + " }", (c, s) => trace.Count == 4 && s == "expose 1s | expose 1s | expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED));
+    await T("an error in a function is told and the night goes on", "nina.triggers.DitherAfterExposures({ AfterExposures: 1 }, async () => {\n  null.foo;\n});\n" + Two, (c, s) => s == "expose 1s | expose 1s" && c.Log.Contains("The function of DitherAfterExposures failed: TypeError") && c.Log.Contains(":2:") && S(c, SequenceEntityStatus.FINISHED));
+    await T("a failed instruction in a function too", "nina.triggers.WhenLost({ Every: 1 }, async () => { nina.log('in'); " + X + " nina.log('BAD'); });\nawait nina.Where({ Tag: 'a' });", (c, s) => c.Log.Contains("camera lost") && !c.Log.Contains("BAD") && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => failNext = true);
+    await T("Stop in a function", "nina.atEnd(async () => { await nina.Where({ Tag: 'c' }); });\nnina.triggers.WhenLost({ Every: 1 }, async () => { await nina.WaitForTimeSpan({ Time: 30 }); nina.log('BAD'); });\n" + X, (c, s) => s == "" && trace.Count == 1 && !c.Log.Contains("BAD") && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(700));
+    await T("a trigger with a function can be removed", "const t = nina.triggers.WhenLost({ Every: 1 }, async () => { nina.log('fn'); });\n" + X + "\nt.remove();\n" + X, (c, s) => c.Log.Split(" fn").Length == 2 && s == "expose 1s | expose 1s");
+    await T("functions inside an instruction", "nina.log(await nina.OnceOnly({ Instructions: async () => { " + X + " nina.log('in'); } }));\nawait nina.OnceOnly(async () => { " + X + " });\nawait nina.SequentialContainer({ Name: 'x' }, async () => { " + X + " });\nnina.log('after');", (c, s) => s == "expose 1s | expose 1s | expose 1s" && c.Log.Contains("in") && c.Log.Contains("after") && S(c, SequenceEntityStatus.FINISHED));
+    await T("one of two functions", "await nina.Pick({ Yes: false, Instructions: async () => { nina.log('BAD'); }, ElseInstructions: async () => { nina.log('else'); } });\nawait nina.Pick({ Yes: true }, async () => { nina.log('good'); });", (c, s) => c.Log.Contains("else") && c.Log.Contains("good") && !c.Log.Contains("BAD") && S(c, SequenceEntityStatus.FINISHED));
+    await T("functions where there is no place", "for (const f of [() => nina.TakeExposure({ ExposureTime: 1 }, () => {}), () => nina.TakeExposure({ ExposureTime: () => 1 }), () => nina.Pick({ Otherwise: () => {} }), () => nina.conditions.LoopCondition({ Iterations: 1 }, () => {})]) try { await f(); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("TakeExposure takes no function") && c.Log.Contains("no instructions called ExposureTime") && c.Log.Contains("It has: Instructions, ElseInstructions") && c.Log.Contains("LoopCondition takes one object"));
+    await T("a condition ends the loop around a function", "await nina.loopWhile(nina.conditions.Gate({ CloseAfterMs: 400 }), async () => { await nina.OnceOnly(async () => { await nina.WaitForTimeSpan({ Time: 20 }); nina.log('BAD'); }); });\nnina.log('after');", (c, s) => c.Log.Contains("after") && !c.Log.Contains("BAD") && S(c, SequenceEntityStatus.FINISHED));
+    await T("a function in a cleanup", "nina.atEnd(async () => { await nina.OnceOnly(async () => { await nina.Where({ Tag: 'c' }); }); });\nawait nina.WaitForTimeSpan({ Time: 20 });", (c, s) => trace.Count == 1 && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(400));
+
+    // What is saved on NINA's sequencer page
+    { Directory.CreateDirectory(Path.Combine(saved, "templates", "Galaxies")); Directory.CreateDirectory(Path.Combine(saved, "targets"));
+      var json = new NINA.Sequencer.Serialization.SequenceJsonConverter(catalog.Factory!); string Q(string p) => Newtonsoft.Json.JsonConvert.ToString(p);
+      TakeExposure E(double t) { var e = (TakeExposure)items[0].Clone(); e.ExposureTime = t; return e; }
+      var twice = new SequentialContainer { Name = "Twice" }; twice.Add(E(1)); twice.Add(new LoopCondition { Iterations = 2, CompletedIterations = 2 }); twice.Add((ISequenceTrigger)trig[0].Clone());
+      File.WriteAllText(Path.Combine(saved, "templates", "Twice.template.json"), json.Serialize(twice));
+      var dso = (DeepSkyObjectContainer)items.OfType<DeepSkyObjectContainer>().Single().Clone(); dso.Add(new Where()); dso.Add(E(3));
+      foreach (var p in new[] { "LRGB.template.json", "Galaxies/LRGB.template.json", "Galaxies/Dust.template.json" }) File.WriteAllText(Path.Combine(saved, "templates", p), json.Serialize(dso));
+      File.WriteAllText(Path.Combine(saved, "templates", "Strange.template.json"), json.Serialize(twice).Replace("Imaging.TakeExposure", "Imaging.TakeMagic"));
+      dso.Target.TargetName = "NGC 7000"; dso.Target.PositionAngle = 35.5; dso.Target.InputCoordinates.Coordinates = new NINA.Astrometry.Coordinates(NINA.Astrometry.Angle.ByHours(20.98), NINA.Astrometry.Angle.ByDegree(-0.5), NINA.Astrometry.Epoch.J2000);
+      File.WriteAllText(Path.Combine(saved, "targets", "NGC 7000.json"), json.Serialize(dso));
+      var whole = new SequenceRootContainer(); foreach (var (a, t) in new (SequentialContainer, double)[] { (new StartAreaContainer(), 4), (new TargetAreaContainer(), 5), (new EndAreaContainer(), 6) }) { a.Add(E(t)); whole.Add(a); } whole.Add((ISequenceTrigger)trig[0].Clone());
+      var file = Path.Combine(saved, "night.json"); File.WriteAllText(file, json.Serialize(whole));
+      await T("a saved template", "nina.log(nina.templates()); nina.log(await nina.template('twice'));\nawait nina.loopWhile(nina.conditions.LoopCondition({ Iterations: 2 }), async () => { await nina.template('Twice'); });", (c, s) => s.Split("expose 1s").Length == 7 && s.StartsWith("expose 1s | dither | expose 1s") && c.Log.Contains("\"Twice\"") && c.Log.Contains("FINISHED") && S(c, SequenceEntityStatus.FINISHED));
+      await T("a template takes the target around it", "await nina.target('M31', { ra: '00:42:44', dec: '+41:16:09' }, async () => { await nina.template('Dust'); });", (c, s) => s == "expose 3s" && trace.Count == 1 && trace.First().Contains("M31"));
+      await T("templates that cannot run", "for (const n of ['Nope', 'Strange', 'LRGB', 'C:/nope.json']) try { await nina.template(n); nina.log('ok ' + n); } catch (e) { nina.log(e.message); } await nina.template('Galaxies/LRGB');", (c, s) => c.Log.Contains("There is no saved template called \"Nope\". There is: ") && c.Log.Contains("does not have") && c.Log.Contains("TakeMagic") && c.Log.Contains("Several templates") && c.Log.Contains("There is no file") && s == "expose 3s");
+      await T("a whole sequence file", $"await nina.template({Q(file)});", (c, s) => s == "expose 4s | dither | expose 5s | dither | expose 6s" && S(c, SequenceEntityStatus.FINISHED));
+      await T("saved targets", "nina.log(nina.savedTargets()); const imagingTarget = nina.savedTarget('ngc 7000'); await nina.target(imagingTarget.name, imagingTarget, async () => { await nina.Where({ Tag: 't' }); }); try { nina.savedTarget('x') } catch (e) { nina.log(e.message); }", (c, s) => c.Log.Contains("\"ra\":\"20:58:48.00\",\"dec\":\"-00:30:00.0\",\"rotation\":35.5") && trace.First().Contains("NGC 7000") && c.Log.Contains("There is no saved target called \"x\". There is: \"NGC 7000\""));
+      await T("the planetarium's target", "nina.log(await nina.planetariumTarget());", (c, s) => c.Log.Contains("\"name\":\"M 42\",\"ra\":\"05:30:00.00\",\"dec\":\"-05:15:00.0\""));
+      selected = null; await T("nothing selected in the planetarium", "try { await nina.planetariumTarget(); } catch (e) { nina.log(e.message); }", (c, s) => c.Log.Contains("Stars gave no target: nothing is selected there")); selected = "M 42";
+      var ts = catalog.Types(); await T("the editor knows templates and functions", "nina.log(nina.list().find(e => e.name === 'WhenLost').settings)", (c, s) => ts.Contains("\"Twice\"") && ts.Contains("ElseInstructions?: () => any") && ts.Contains("DitherAfterExposures(settings?: DitherAfterExposuresSettings | (() => any), run?: () => any): NinaTrigger") && ts.Contains("  TakeExposure(settings?: TakeExposureSettings): ") && c.Log.Contains("Instructions")); }
+    { var c0 = new Catalog(new ISequenceItem[] { new NINA.Sequencer.SequenceItem.Connect.SwitchProfile(profile, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!) }, trig, conds, profile);
+      var by = (NINA.Sequencer.SequenceItem.Connect.SwitchProfile)c0.Item("SwitchProfile", "{SelectedProfileId:'travel'}"); string no = ""; try { c0.Item("SwitchProfile", "{SelectedProfileId:'Nope'}"); } catch (Exception e) { no = e.Message; }
+      await T("a profile by name", "1;", (c, s) => by.SelectedProfileId.ToString().StartsWith("2222") && no.Contains("There is: \"Thirteen\", \"Travel\"") && c0.Types().Contains("SelectedProfileId?: \"Thirteen\" | \"Travel\"")); }
+
+    // What an instruction does when it fails, as NINA's page offers it
+    string Fails(string how) => "nina.atEnd(async () => { nina.log('cleaned'); });\nawait nina.block(async () => { await nina.TakeExposure({ ExposureTime: 1, ErrorBehavior: '" + how + "' }); nina.log('BAD'); });\nnina.log('after');\n" + X;
+    void Sets(SequentialContainer o, ScriptContainer c, CancellationTokenSource _) { failNext = true; ((ISequenceContainer)o.Parent.Items[2]).Add((ISequenceItem)new Where { Tag = "end area" }); }
+    await T("on error: continue means an exception", Fails("ContinueOnError"), (c, s) => s == "expose 1s" && !c.Log.Contains("after") && c.Log.Contains("cleaned") && c.Status == SequenceEntityStatus.FAILED, Sets);
+    await T("on error: skip the instruction set", Fails("SkipInstructionSetOnError"), (c, s) => !c.Log.Contains("BAD") && c.Log.Contains("cleaned") && c.Log.Contains("after") && s == "expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED), Sets);
+    await T("on error: abort", Fails("AbortOnError"), (c, s) => !c.Log.Contains("BAD") && !c.Log.Contains("after") && c.Log.Contains("cleaned") && s == "expose 1s" && trace.Count == 0, Sets);
+    await T("on error: skip to the end instructions", Fails("SkipToSequenceEndInstructions"), (c, s) => !c.Log.Contains("BAD") && !c.Log.Contains("after") && c.Log.Contains("cleaned") && s == "expose 1s" && trace.Count == 1, Sets);
+    await T("more attempts", "await nina.TakeExposure({ ExposureTime: 1, Attempts: 3 });", (c, s) => s == "expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => failNext = true);
     Device("Mount", "Flat Panel", "Dew A", "Dew A", "Camera");
     await T("a switch by name", "await nina.SetSwitchValue({ Switch: 'Flat Panel', Value: 10.25 }); await nina.SetSwitchValue({ Value: 1, Switch: 'camera' }); await nina.SetSwitchValue({ SwitchIndex: 2, Value: 3 }); await nina.SetSwitchValue({ Switch: 0, Value: 4 }); await nina.SetSwitchValue({ SwitchIndex: 'Mount', Value: 5 });", (c, s) => s == "switch 1 = 10.25 | switch 4 = 1 | switch 2 = 3 | switch 0 = 4 | switch 0 = 5" && S(c, SequenceEntityStatus.FINISHED));
     await T("switch names that do not work", "for (const s of [{ Switch: 'Flats' }, { Switch: 'Dew A' }, { Switch: 'Mount', SwitchIndex: 2 }, { Switch: 'Mount', Value: 13 }]) try { await nina.SetSwitchValue(s); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("There is no switch called \"Flats\"") && c.Log.Contains("There is: \"Mount\", \"Flat Panel\"") && c.Log.Contains("Several switches are called \"Dew A\": numbers 2, 3") && c.Log.Contains("not both") && c.Log.Contains("SetSwitchValue failed"));
@@ -311,6 +368,47 @@ public class CopyStart : SequenceItem, NINA.Sequencer.Validations.IValidatable {
     public bool Validate() { var i = new List<string>(); if (!srcExists) i.Add("source folder does not exist"); if (!dstExists) i.Add("destination folder does not exist"); Issues = i; return i.Count == 0; }
     public override object Clone() => new CopyStart { Src = Src, Dst = Dst };
     public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) { Ran($"copy {src} to {dst}"); return Task.CompletedTask; }
+}
+/// <summary>Like Powerups' When triggers: the user fills Instructions.</summary>
+public class WhenLost : SequenceTrigger {
+    [Newtonsoft.Json.JsonProperty] public int Every { get; set; } = 1; [Newtonsoft.Json.JsonProperty] public SequentialContainer Instructions { get; protected set; } = new();
+    bool busy; ISequenceItem? last;
+    public override object Clone() => new WhenLost { Every = Every, Name = Name, Instructions = (SequentialContainer)Instructions.Clone() };
+    public override void AfterParentChanged() => Instructions?.AttachNewParent(Parent);
+    public override bool ShouldTrigger(ISequenceItem p, ISequenceItem n) { if (busy || ReferenceEquals(last, n) || n is FunctionItemLook) return false; last = n; return true; }
+    public override async Task Execute(ISequenceContainer c, IProgress<ApplicationStatus> p, CancellationToken t) { busy = true; try { TriggerRunner = Instructions; Instructions.ResetAll(); await TriggerRunner.Run(p, t); } finally { busy = false; } }
+    abstract class FunctionItemLook : SequenceItem { }
+}
+/// <summary>Like Powerups' own meridian flip: a filled list that the user can change, with work of its own around it.</summary>
+public class OwnFlip : SequenceTrigger {
+    public class Steps : SequentialContainer { public override object Clone() { var s = new Steps(); foreach (var i in Items) s.Add((ISequenceItem)i.Clone()); return s; } }
+    public static Action<string> Ran = _ => { }; bool done;
+    public OwnFlip() { TriggerRunner = new Steps(); TriggerRunner.Add((ISequenceItem)new WaitForTimeSpan { Time = 9 }); }
+    public override object Clone() => new OwnFlip { TriggerRunner = (SequentialContainer)TriggerRunner.Clone() };
+    public override void AfterParentChanged() => TriggerRunner?.AttachNewParent(Parent);
+    public override bool ShouldTrigger(ISequenceItem p, ISequenceItem n) => !done;
+    public override async Task Execute(ISequenceContainer c, IProgress<ApplicationStatus> p, CancellationToken t) { done = true; Ran("before flip"); await TriggerRunner.Run(p, t); Ran("after flip"); }
+}
+public class DIYTrigger : SequenceTrigger { public override object Clone() => new DIYTrigger(); public override bool ShouldTrigger(ISequenceItem p, ISequenceItem n) => false; public override Task Execute(ISequenceContainer c, IProgress<ApplicationStatus> p, CancellationToken t) => Task.CompletedTask; }
+/// <summary>Like Powerups' instructions that hold others.</summary>
+public class OnceOnly : SequenceItem {
+    [Newtonsoft.Json.JsonProperty] public SequentialContainer Instructions { get; protected set; } = new();
+    public override object Clone() => new OnceOnly { Instructions = (SequentialContainer)Instructions.Clone() };
+    public override void AfterParentChanged() => Instructions?.AttachNewParent(Parent);
+    public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) => Instructions.Run(p, t);
+}
+public class Pick : SequenceItem {
+    [Newtonsoft.Json.JsonProperty] public bool Yes { get; set; } [Newtonsoft.Json.JsonProperty] public SequentialContainer Instructions { get; protected set; } = new(); [Newtonsoft.Json.JsonProperty] public SequentialContainer ElseInstructions { get; protected set; } = new();
+    public override object Clone() => new Pick { Yes = Yes, Instructions = (SequentialContainer)Instructions.Clone(), ElseInstructions = (SequentialContainer)ElseInstructions.Clone() };
+    public override void AfterParentChanged() { Instructions?.AttachNewParent(Parent); ElseInstructions?.AttachNewParent(Parent); }
+    public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) => (Yes ? Instructions : ElseInstructions).Run(p, t);
+}
+public class Elements(IEnumerable<ISequenceItem> items, IEnumerable<ISequenceTrigger> triggers, IEnumerable<ISequenceCondition> conditions) : NINA.Sequencer.ISequencerFactory {
+    public IList<ISequenceCondition> Conditions { get; } = conditions.ToList(); public IList<ISequenceContainer> Container { get; } = items.OfType<ISequenceContainer>().ToList(); public IList<ISequenceItem> Items { get; } = items.ToList(); public IList<ISequenceTrigger> Triggers { get; } = triggers.ToList();
+    public IList<NINA.Sequencer.Utility.DateTimeProvider.IDateTimeProvider> DateTimeProviders { get; } = [];
+    public System.ComponentModel.ICollectionView ItemsView => null!; public System.ComponentModel.ICollectionView InstructionsView => null!; public System.ComponentModel.ICollectionView ConditionsView => null!; public System.ComponentModel.ICollectionView TriggersView => null!; public string ViewFilter { get; set; } = "";
+    static T Get<T>(System.Collections.IEnumerable all) => all.OfType<T>().Where(x => x!.GetType() == typeof(T)).Select(x => (T)((ICloneable)x!).Clone()).FirstOrDefault()!;
+    public T GetCondition<T>() where T : ISequenceCondition => Get<T>(Conditions); public T GetContainer<T>() where T : ISequenceContainer => Get<T>(Container); public T GetItem<T>() where T : ISequenceItem => Get<T>(Items); public T GetTrigger<T>() where T : ISequenceTrigger => Get<T>(Triggers);
 }
 public class Slew : SequenceItem {
     [Newtonsoft.Json.JsonProperty] public string Tag { get; set; } = ""; [Newtonsoft.Json.JsonProperty] public bool Inherited { get; set; }

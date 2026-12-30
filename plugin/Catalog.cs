@@ -19,7 +19,7 @@ using NINA.ViewModel.Sequencer;
 namespace NinaJs;
 
 /// <summary>Finds, clones and configures any element registered with the advanced sequencer, including other plugins' elements.</summary>
-public class Catalog {
+public partial class Catalog {
     readonly IReadOnlyList<ISequenceItem> items;
     readonly IReadOnlyList<ISequenceTrigger> triggers;
     readonly IReadOnlyList<ISequenceCondition> conditions;
@@ -35,11 +35,13 @@ public class Catalog {
         var vm = Application.Current.MainWindow?.DataContext;
         var nav = vm?.GetType().GetProperty("SequenceNavigationVM")?.GetValue(vm) as ISequenceNavigationVM;
         var f = nav?.Sequence2VM?.SequencerFactory ?? throw new InvalidOperationException("NINA's list of sequencer elements was not found. This NINA version may have moved it.");
-        return new Catalog(f.Items.Concat(f.Container), f.Triggers, f.Conditions, profile);
+        return new Catalog(f.Items.Concat(f.Container), f.Triggers, f.Conditions, profile) { Factory = f };
     });
 
-    public ISequenceItem Item(string name, string json) => Configure((ISequenceItem)Find(items, name, "instruction").Clone(), json);
-    public ISequenceTrigger Trigger(string name, string json) => Configure((ISequenceTrigger)Find(triggers, name, "trigger").Clone(), json);
+    public ISequenceItem Item(string name, string json) => Item(name, json, null);
+    public ISequenceTrigger Trigger(string name, string json) => Trigger(name, json, null);
+    internal ISequenceItem Item(string name, string json, IReadOnlyDictionary<string, FunctionItem>? functions) => (ISequenceItem)Fill(Configure((ISequenceItem)Find(items, name, "instruction").Clone(), json), functions);
+    internal ISequenceTrigger Trigger(string name, string json, IReadOnlyDictionary<string, FunctionItem>? functions) => (ISequenceTrigger)Fill(Configure((ISequenceTrigger)Find(triggers, name, "trigger").Clone(), json), functions);
 
     public ISequenceCondition Condition(string name, string json) => Configure((ISequenceCondition)Find(conditions, name, "condition").Clone(), json);
 
@@ -55,6 +57,7 @@ public class Catalog {
     // A target gives its position to everything placed in it. Coordinates written in the script are more specific, so they win.
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, string> own = new();
     public void KeepCoordinates(ISequenceEntity e) {
+        if (e is FunctionTrigger f) e = f.When;
         if (!own.TryGetValue(e, out var json) || ItemUtility.RetrieveContextCoordinates(e.Parent) == null) return;
         Apply(e, json);
         foreach (var flag in new[] { "Inherited", "HasDsoParent" }) if (e.GetType().GetProperty(flag) is { CanWrite: true } p && p.PropertyType == typeof(bool)) p.SetValue(e, false);
@@ -64,7 +67,9 @@ public class Catalog {
     public string Types() {
         var filters = new List<string>();
         try { filters = profile?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters?.Select(f => f.Name).Where(n => !string.IsNullOrEmpty(n)).ToList() ?? filters; } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); }
-        return new TypeWriter(items, triggers, conditions, filters).Write();
+        var profiles = new List<string>();
+        try { profiles = profile?.Profiles?.Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)).ToList() ?? profiles; } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); }
+        return new TypeWriter(items, triggers, conditions, filters, profiles, Templates()).Write();
     }
 
     public string List() => JsonConvert.SerializeObject(
@@ -72,7 +77,7 @@ public class Catalog {
 
     static object Describe(object o, string kind) => new {
         name = o.GetType().Name, fullName = o.GetType().FullName, kind, plugin = o.GetType().Assembly.GetName().Name,
-        settings = Offered(o).Select(s => s.Setting.Name).Concat(HasSwitches(o) ? ["Switch"] : []).ToArray()
+        settings = Offered(o).Select(s => s.Setting.Name).Concat(HasSwitches(o) ? ["Switch"] : []).Concat(Sets(o).Select(p => p.Name)).Distinct().ToArray()
     };
 
     internal static IEnumerable<System.Reflection.PropertyInfo> Settings(Type t) =>
@@ -93,6 +98,8 @@ public class Catalog {
     static IEnumerable<ISequenceEntity> Parts(object whole) => whole is IImmutableContainer and ISequenceContainer c ? Inside(c) : [];
     static IEnumerable<ISequenceEntity> Inside(ISequenceContainer c) => c.GetItemsSnapshot().Cast<ISequenceEntity>().Concat((c as IConditionable)?.GetConditionsSnapshot() ?? []).Concat((c as ITriggerable)?.GetTriggersSnapshot() ?? [])
         .SelectMany(p => p is ISequenceContainer inner ? Inside(inner).Prepend(p) : [p]);
+
+    internal static IEnumerable<ISequenceEntity> WithParts(ISequenceEntity e) => e is ISequenceContainer c and not ScriptContainer ? Inside(c).Prepend(e) : [e];
 
     /// <summary>The settings of the parts by name, without those that two parts share or that only count along.</summary>
     static Dictionary<string, (System.Reflection.PropertyInfo Setting, ISequenceEntity Of)> PartSettings(object whole) {
@@ -215,6 +222,12 @@ public class Catalog {
         if (HasSwitches(entity)) {
             if (given["Switch"] != null && given["SwitchIndex"] != null) throw new ArgumentException("Give either Switch or SwitchIndex, not both");
             if ((given["Switch"] ?? given["SwitchIndex"]) is { } which) { given.Remove("Switch"); given["SwitchIndex"] = which.Type == JTokenType.String ? SwitchNumber(entity, (string)which!) : which; }
+        }
+        // Profiles by name, as NINA shows them
+        if (entity.GetType().GetProperty("SelectedProfileId")?.PropertyType == typeof(Guid) && given["SelectedProfileId"] is JValue { Type: JTokenType.String } wanted && !Guid.TryParse((string)wanted!, out _)) {
+            var all = profile?.Profiles?.ToList() ?? []; var hits = all.Where(p => string.Equals(p.Name, (string)wanted!, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (hits.Count != 1) throw new ArgumentException(hits.Count > 1 ? $"Several profiles are called \"{wanted}\". Give one of them another name in NINA's options" : $"There is no profile called \"{wanted}\". There is: {string.Join(", ", all.Select(p => $"\"{p.Name}\""))}");
+            given["SelectedProfileId"] = hits[0].Id.ToString();
         }
         foreach (var p in given.Properties().ToList()) {
             if (!known.TryGetValue(p.Name, out var target))

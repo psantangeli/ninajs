@@ -19,6 +19,7 @@ namespace NinaJs;
 /// <summary>One pass of one script.</summary>
 public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress<ApplicationStatus> progress, CancellationToken token, CancellationToken force) {
     static readonly TimeSpan Grace = TimeSpan.FromSeconds(3);
+    Catalog Known => catalog;
     const string Stopped = "The sequence was stopped", BlockEnded = "A condition ended this instruction set";
 
     V8ScriptEngine engine = null!; ScriptObject hooks = null!; string main = "";
@@ -231,14 +232,45 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
 
     // --- Instructions
 
-    Task<string> Start(int ctx, string name, string json, string trace) {
+    Task<string> Start(int ctx, string name, string json, string trace, string functions) =>
+        Start(ctx, name, _ => catalog.Item(name, json, Functions(functions, name, false)), ScriptMonitor.Describe(name[(name.IndexOf(':') + 1)..], json), trace);
+    Task<string> Template(int ctx, string name, string trace) => Start(ctx, "Template", s => catalog.Template(name, s.Container), "Template  " + name, trace);
+
+    Task<string> Start(int ctx, string name, Func<Scope, ISequenceItem> make, string text, string trace) {
         var s = At(ctx);
         if (Refusal(s) is { } no) return Refuse<string>(no);
         if (Locked is { } why) throw new InvalidOperationException(why);
         bool busy; lock (s.Open) busy = s.Step is { IsCompleted: false } || s.Open.Count > 0;
         if (busy) throw new InvalidOperationException($"{name} was started while another instruction was running. Put await before each instruction, or use nina.parallel to run several at once.");
-        begun++; var t = Step(s, catalog.Item(name, json), ScriptMonitor.Describe(name[(name.IndexOf(':') + 1)..], json), trace); s.Step = t; return t;
+        begun++; var t = Step(s, make(s), text, trace); s.Step = t; return t;
     }
+
+    Dictionary<string, FunctionItem>? Functions(string json, string who, bool trigger) => json == "{}" ? null : JObject.Parse(json).Properties().ToDictionary(p => p.Name, p => {
+        var n = (int)p.Value; return new FunctionItem((item, stop) => Call(n, item.Parent, trigger, who[(who.IndexOf(':') + 1)..], stop)) { Name = "JavaScript function" }; });
+
+    /// <summary>NINA has come to a function of the script. It runs in a block of its own, while the script waits for an instruction.</summary>
+    async Task Call(int n, ISequenceContainer? at, bool trigger, string who, CancellationToken stop) {
+        Scope? outer = null;
+        for (var c = at; c != null && outer == null; c = c.Parent) outer = scopes.Values.FirstOrDefault(s => ReferenceEquals(s.Container, c));
+        outer ??= top; stop.ThrowIfCancellationRequested();
+        if (Refusal(outer) is { } no) throw new OperationCanceledException(no.Message);
+        var before = outer.Previous; var s = Add(outer, null, None, false); s.Quiet = trigger;
+        using var link = stop.Register(() => { try { s.Cts.Cancel(); } catch (ObjectDisposedException) { } });
+        var token = s.Token;
+        try {
+            var work = Task.Run(async () => { if (hooks.InvokeMethod("call", n, s.Id) is Task t) await t; });
+            if (!await Leaves(work, token)) throw new TimeoutException("it did not end by itself");
+            await work;
+        }
+        // Skipped or stopped, or an instruction in it ended this block only
+        catch when (token.IsCancellationRequested) { stop.ThrowIfCancellationRequested(); if (!s.Ended) throw new OperationCanceledException(); }
+        catch (Exception e) {
+            var why = e is IScriptEngineException x ? Readable(Stack(x) ?? x.ErrorDetails ?? e.Message) : e.Message;
+            NINA.Core.Utility.Logger.Error(e); owner.AddLog($"The function of {who} failed: {why}"); throw new SequenceEntityFailedException(why.Split('\n')[0]);
+        }
+        finally { try { await Close(s); } finally { outer.Previous = before; } }
+    }
+    static bool Quiet(Scope? s) { for (; s != null; s = s.Parent) if (s.Quiet) return true; return false; }
 
     async Task<string> Step(Scope s, ISequenceItem item, string text, string trace) {
         Interlocked.Increment(ref stepping);
@@ -254,26 +286,30 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         m.Next(s.Id, trace, false, text);
         // Attached but not listed: the item sees its target and root, and nothing is saved into the sequence
         item.AttachNewParent(s.Container); catalog.KeepCoordinates(item);
-        if (!free && Blocking(s, item) is { } full) { End(full, "Loop ended by its condition"); CheckAlive(s); }
+        var quiet = free || Quiet(s);
+        if (!quiet && Blocking(s, item) is { } full) { End(full, "Loop ended by its condition"); CheckAlive(s); }
+        foreach (var e in Catalog.WithParts(item)) e.Initialize();
         item.SequenceBlockInitialize(); item.SequenceBlockStarted();
         Exception? failure = null;
         var root = ItemUtility.GetRootContainer(owner);
         Task OnFailure(object from, SequenceEntityFailureEventArgs e) { 
             if (ReferenceEquals(from, item)) failure = e.Exception;
+            else if (from is ISequenceTrigger t) owner.AddLog($"{((t as FunctionTrigger)?.When ?? t).GetType().Name} failed: {e.Exception.Message.Split('\n')[0]}");
+            else if (from is FunctionItem) { } // told already
             // One frame of many: NINA goes on with the next, so the script is not interrupted, but it should be known
             else if (from is ISequenceEntity part && Within(part, item)) owner.AddLog($"{part.GetType().Name} failed: {e.Exception.Message.Split('\n')[0]}");
             return Task.CompletedTask; }
         if (root != null) root.FailureEvent += OnFailure;
         try {
-            if (!free) await Triggers(s.Container, () => ScriptContainer.TriggersBefore(s.Container, s.Previous, item, progress, stop), stop);
+            if (!quiet) await Triggers(s.Container, () => ScriptContainer.TriggersBefore(s.Container, s.Previous, item, progress, stop), stop);
             await Catalog.Settle(item, why => progress.Report(new ApplicationStatus { Source = "JavaScript", Status = $"Waiting for {item.GetType().Name}: {why}" }), stop);
             stop.ThrowIfCancellationRequested();
             owner.Begin(item); var ends = m.StepBegins(trace, text, (item as NINA.Sequencer.SequenceItem.Imaging.TakeExposure)?.ExposureTime);
             try { await item.Run(progress, stop); } finally { owner.Finish(item); ends(item.Status.ToString()); }
             s.Previous = item;
-            if (!free) await Triggers(s.Container, () => ScriptContainer.TriggersAfter(s.Container, item, progress, stop), stop);
+            if (!quiet) await Triggers(s.Container, () => ScriptContainer.TriggersAfter(s.Container, item, progress, stop), stop);
             stop.ThrowIfCancellationRequested();
-        } finally { if (root != null) root.FailureEvent -= OnFailure; item.SequenceBlockFinished(); item.SequenceBlockTeardown(); }
+        } finally { if (root != null) root.FailureEvent -= OnFailure; item.SequenceBlockFinished(); item.SequenceBlockTeardown(); foreach (var e in Catalog.WithParts(item)) e.Teardown(); }
         // NINA records a failure and carries on. A script gets an exception instead.
         if (item.Status == SequenceEntityStatus.FAILED) {
             var issues = (item as IValidatable)?.Issues is { Count: > 0 } i ? string.Join(", ", i) : null;
@@ -316,9 +352,9 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
     }
 
     /// <summary>Triggers live as long as the block they were added in.</summary>
-    ISequenceTrigger AddTrigger(int ctx, string name, string json) {
+    ISequenceTrigger AddTrigger(int ctx, string name, string json, string functions) {
         var s = At(EnsureOpen(ctx));
-        var t = catalog.Trigger(name, json);
+        var t = catalog.Trigger(name, json, Functions(functions, name, true));
         void Join() { ((ITriggerable)s.Container).Add(t); catalog.KeepCoordinates(t); t.Initialize(); t.SequenceBlockInitialize(); t.SequenceBlockStarted(); }
         if (s == top) ScriptContainer.OnUi(Join); else Join();
         s.Triggers.Add(t); ShowTriggers(); return t;
@@ -333,8 +369,14 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
     public class HostApi {
         readonly ScriptRun run;
         internal HostApi(ScriptRun run) => this.run = run;
-        public Task<string> Run(int ctx, string name, string json, string trace) => run.Start(ctx, name, json, trace);
-        public object AddTrigger(int ctx, string name, string json) => new TriggerHandle(run.AddTrigger(ctx, name, json));
+        public Task<string> Run(int ctx, string name, string json, string trace, string functions) => run.Start(ctx, name, json, trace, functions);
+        public Task<string> Template(int ctx, string name, string trace) => run.Template(ctx, name, trace);
+        public string Templates() => Newtonsoft.Json.JsonConvert.SerializeObject(run.Known.Templates());
+        public string Targets() => Newtonsoft.Json.JsonConvert.SerializeObject(run.Known.Targets().Select(Plain));
+        public string SavedTarget(string name) => Newtonsoft.Json.JsonConvert.SerializeObject(Plain(run.Known.Target1(name)));
+        public async Task<string> Planetarium() => Newtonsoft.Json.JsonConvert.SerializeObject(Plain(await run.Known.Planetarium()));
+        static object Plain(FramedTarget t) => new { name = t.Name, ra = t.Ra, dec = t.Dec, rotation = t.Rotation };
+        public object AddTrigger(int ctx, string name, string json, string functions) => new TriggerHandle(run.AddTrigger(ctx, name, json, functions));
         public void RemoveTrigger(object trigger) { if (trigger is TriggerHandle h) run.RemoveTrigger(h.Trigger); }
         public bool When(int ctx, string name, string json) => run.When(ctx, name, json);
         public Task<int> Open(int ctx, string kind, string json) => run.Open(ctx, kind, json);

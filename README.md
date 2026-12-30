@@ -17,13 +17,16 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 - A prompt under the log runs commands one by one, in a session of its own.
 - Switches and filters can be given by name: `nina.SetSwitchValue({ Switch: "Flat Panel", Value: 0 })`.
 - Combined instructions take the settings of their parts: `nina.AutoExposureFlat({ Filter: "Ha", Iterations: 20, MinExposure: 0.01, MaxExposure: 15 })` takes 20 flats.
+- A trigger can run a function in place of its own action: `nina.triggers.DitherAfterExposures({ AfterExposures: 5 }, async () => { ... })`. For triggers and instructions of plugins that hold instructions, such as Powerups' WhenUnsafe, the function is those instructions. With several places, name them: `{ Instructions: async () => { ... }, ElseInstructions: async () => { ... } }`. Other triggers wait while a trigger's function runs. An error in it goes to the log, and the script goes on.
+- `await nina.template("LRGB")` runs a template saved in the sequencer, or a sequence file by its full path. `nina.templates()` lists them.
+- `nina.savedTarget("M 42")`, `nina.savedTargets()` and `await nina.planetariumTarget()` give targets as `{ name, ra, dec, rotation }`.
 - `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf).
 
 ![The prompt](docs/pictures/prompt.png)
 
 ## State
 
-Version 0.8.3. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
+Version 0.9. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
 
 ## Build
 
