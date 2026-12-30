@@ -91,10 +91,10 @@ await shoot(10);
 
 - If the next line starts another instruction, the script stops with an error: "Put await before each instruction". NINA does one thing at a time, unless you use `nina.parallel`.
 - If the script reaches its end while something is still running, it stops with "An await is missing".
-- A value is not there yet, and **this gives no error when the script runs**. After `const image = nina.lastImage()`, `image.HFR` is `undefined`, so `if (image.HFR > 3)` is never true and the autofocus you planned never happens. Write `const image = await nina.lastImage()`.
+- A value is not there yet. After `const image = nina.lastImage()`, using `image.HFR` stops the script with an error that says so. Results of your own functions are simply `undefined`, **with no error when the script runs**.
 - `try` and `catch` do not catch the errors of a call that has no `await`.
 
-The editor warns about a missing `await` before instructions and blocks at the start of a line, and marks `image.HFR` in the example above. It does not notice one missing before your own functions. Use `for` loops rather than `forEach`, which does not wait.
+The editor marks a missing `await`, also before your own `async` functions, those in included files, and in conditions such as `if (isClear())`. Press `Ctrl+.` on the mark to add it. Calls given to `nina.parallel` or kept in a variable are not marked. Use `for` loops rather than `forEach`, which does not wait. The editor marks that too.
 
 ## More you can do
 
@@ -120,7 +120,7 @@ The editor warns about a missing `await` before instructions and blocks at the s
 
 ## State
 
-Version 0.11.3, built against NINA 3.2.0.9001. The automatic tests use NINA's real sequencer with simulated equipment. Up to version 0.6 it was also tested in NINA 3.2 with simulators, including meridian flips and autofocus. It has not been tried in NINA 3.3, or with a rotator.
+Version 0.11.4, built against NINA 3.2.0.9001. The automatic tests use NINA's real sequencer with simulated equipment. Up to version 0.6 it was also tested in NINA 3.2 with simulators, including meridian flips and autofocus. It has not been tried in NINA 3.3, or with a rotator.
 
 Bug reports are welcome under [Issues](https://github.com/psantangeli/ninajs/issues). Pull requests may not be accepted.
 

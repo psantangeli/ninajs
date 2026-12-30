@@ -46,6 +46,9 @@
 
   // What the equipment reports, read anew each time: nina.camera.Temperature. A wrong name is an error, or a loop could wait for it forever.
   const read = text => JSON.parse(text, (_, v) => v && typeof v === "object" ? "$n" in v ? Number(v.$n) : "$d" in v ? new Date(v.$d) : v : v);
+  // A promise of something with values in it. Without await those would all be undefined, and a script would quietly do the wrong thing.
+  const value = (promise, call) => Object.setPrototypeOf(promise, new Proxy(Object.create(Promise.prototype), {
+    get: (t, name, self) => { if (typeof name !== "string" || name in t || name === "toJSON") return Reflect.get(t, name, self); throw new TypeError(`${name} is not there yet, because await is missing. Write await before ${call}(...)`); } }));
   const devices = {};
   for (const [device, names] of Object.entries(JSON.parse(host.LiveNames()))) {
     const own = {}, get = name => read(host.Read(device, name));
@@ -89,11 +92,11 @@
     templates: () => JSON.parse(host.Templates()),
     savedTarget: name => JSON.parse(host.SavedTarget(String(name))),
     savedTargets: () => JSON.parse(host.Targets()),
-    planetariumTarget: async () => JSON.parse(await track(host.Planetarium(), new Error().stack)),
+    planetariumTarget: () => { const trace = new Error().stack; return value((async () => JSON.parse(await track(host.Planetarium(), trace)))(), "nina.planetariumTarget"); },
     ...devices,
     switchValue: name => read(host.SwitchValue(String(name))),
     // The last light frame, once NINA has analysed and saved it, and all of them
-    lastImage: async () => read(await track(host.LastImage(cur), new Error().stack)),
+    lastImage: () => { const trace = new Error().stack; return value((async () => read(await track(host.LastImage(cur), trace)))(), "nina.lastImage"); },
     images: () => read(host.Images()),
     from: plugin => elements(plugin + ":", {}),
 
@@ -178,7 +181,7 @@
     async bytes() { const b = new Uint8Array(this.#body.Length); this.#body.Fill(b); return b; }
     async arrayBuffer() { return (await this.bytes()).buffer; }
   }
-  give("fetch", async (url, { method = "GET", headers, body, signal } = {}) => {
+  const request = async (url, { method = "GET", headers, body, signal } = {}) => {
     host.Allow("network");
     const trace = new Error().stack, h = new Headers(headers); method = String(method).toUpperCase();
     if (signal != null && !(signal instanceof AbortSignal)) throw new TypeError("fetch: signal can only be AbortSignal.timeout(milliseconds) here");
@@ -186,7 +189,8 @@
     if (body instanceof URLSearchParams) { body = body.toString(); if (!h.has("content-type")) h.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8"); }
     else if (typeof body === "string" && !h.has("content-type")) h.set("content-type", "text/plain;charset=UTF-8");
     return new Response(await track(host.Fetch(cur, String(url), method, JSON.stringify([...h]), body ?? null, signal?.timeout ?? 300000), trace));
-  });
+  };
+  give("fetch", (...a) => value(request(...a), "fetch"));
 
   // Every function once, for the two ways to call it: fs.readFileSync answers at once, fs.promises.readFile later
   const coded = e => { const m = /^(E[A-Z]+): /.exec(e?.message); if (m) e.code = m[1]; return e; };
