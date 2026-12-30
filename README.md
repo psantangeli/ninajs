@@ -60,6 +60,42 @@ The editor uses the Microsoft Edge WebView2 Runtime. Windows 11 includes it. If 
 
 [night-demo.js](examples/night-demo.js) shows a whole night with two targets. Change its targets, filters and times before you use it.
 
+## When to write `await`
+
+Put `await` before everything that takes time. An exposure or a slew goes on for a while after the script has asked for it, and `await` makes the script wait until it is done.
+
+```js
+await nina.TakeExposure({ ExposureTime: 60 });   // waits for the exposure
+await nina.TakeExposure({ ExposureTime: 60 });   // then takes the next one
+```
+
+| With `await` | Without |
+| --- | --- |
+| Instructions, which start with a capital: `nina.TakeExposure`, `nina.RunAutofocus` | Triggers and conditions: `nina.triggers...`, `nina.conditions...` |
+| `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.template` | `nina.atEnd`, `nina.log`, `nina.progress`, `include` |
+| `nina.lastImage`, `nina.planetariumTarget`, `fetch` | Live values: `nina.camera.Temperature`, `nina.switchValue`, `nina.images` |
+| Your own `async` functions | Your own ordinary functions |
+
+A function that uses `await` must be marked `async`, and then needs `await` itself when you call it:
+
+```js
+async function shoot(count) {
+  for (let i = 0; i < count; i++)
+    await nina.TakeExposure({ ExposureTime: 60 });
+}
+
+await shoot(10);
+```
+
+**What happens if you forget it:** the script does not wait and goes straight to the next line.
+
+- If the next line starts another instruction, the script stops with an error: "Put await before each instruction". NINA does one thing at a time, unless you use `nina.parallel`.
+- If the script reaches its end while something is still running, it stops with "An await is missing".
+- A value is not there yet, and **this gives no error when the script runs**. After `const image = nina.lastImage()`, `image.HFR` is `undefined`, so `if (image.HFR > 3)` is never true and the autofocus you planned never happens. Write `const image = await nina.lastImage()`.
+- `try` and `catch` do not catch the errors of a call that has no `await`.
+
+The editor warns about a missing `await` before instructions and blocks at the start of a line, and marks `image.HFR` in the example above. It does not notice one missing before your own functions. Use `for` loops rather than `forEach`, which does not wait.
+
 ## More you can do
 
 - Switches and filters can be given by name: `nina.SetSwitchValue({ Switch: "Flat Panel", Value: 0 })`.
