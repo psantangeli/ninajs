@@ -22,6 +22,10 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 - Live values: `nina.camera.Temperature`, `nina.mount.Altitude`, `nina.guider.RMSError.Total.Arcseconds`, `nina.weather.WindSpeed`. The devices are camera, mount, focuser, filterWheel, guider, rotator, dome, flatPanel, safetyMonitor, weather and switches, with NINA's own names for the values. Each is read anew when it is used, and NINA itself asks the devices every few seconds. Reading from a device that is not connected is an error, except for `Connected`. A value the device does not have is NaN.
 - `nina.switchValue("Flat Panel")` gives the value of a switch, also of one that can only be read.
 - `const image = await nina.lastImage()` waits until NINA has analysed and saved the last light frame or snapshot, and gives `HFR`, `Stars`, `Median`, `RMS`, `Path` and more. `nina.images()` gives all of them.
+- The plugin's options are on NINA's Plugins page, under JavaScript. NINA keeps them with the active profile.
+  - Folders for scripts that others `include`: one folder, or several with semicolons between them, as in PATH. The first one that has the file wins. `include` still looks beside the script first. The default is `Documents\N.I.N.A\JavaScript`.
+  - Network access, off at first: `const answer = await fetch("https://example.com/status"); if (answer.ok) nina.log(await answer.json());` It works as in a browser. Not there: streaming, cookies, and any `signal` other than `AbortSignal.timeout(ms)`.
+  - File access, off at first: `const fs = require("fs")` or `import fs from "fs"`, with Node's `...Sync` functions and `fs.promises`. A path that is not complete starts at the main script's folder. Deleting takes one file or one empty folder at a time. `require("path")` always works.
 - `nina.savedTarget("M 42")`, `nina.savedTargets()` and `await nina.planetariumTarget()` give targets as `{ name, ra, dec, rotation }`.
 - `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf).
 
@@ -29,7 +33,7 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 
 ## State
 
-Version 0.10. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
+Version 0.11. Built against NINA 3.2.0.9001 (.NET 8). Tested with fake equipment outside NINA, and up to 0.6 in NINA 3.2 with simulators. Not tested: NINA 3.3, rotators.
 
 ## Build
 

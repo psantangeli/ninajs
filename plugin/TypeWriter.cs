@@ -75,7 +75,7 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
             Interface(b, Id("Triggers_" + p), triggers.Where(t => Catalog.Plugin(t) == p), "trigger");
             Interface(b, Id("From_" + p), items.Where(t => Catalog.Plugin(t) == p), "instruction", $"  triggers: {Id("Triggers_" + p)};\n  conditions: {Id("Conditions_" + p)};\n  when: {Id("When_" + p)};");
         }
-        return b.Append(shapes).ToString();
+        return b.Append(shapes).Append(Access.Types).ToString();
     }
 
     /// <summary>These count while a loop runs, so asking them once says nothing.</summary>

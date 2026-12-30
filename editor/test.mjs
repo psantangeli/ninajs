@@ -54,6 +54,11 @@ inc = await marks(); is("blocks are known and checked", inc.length === 4 && inc.
 await page.screenshot({ path: process.argv[3] + "/editor-blocks.png" });
 await send({ type: "text", fresh: true, text: "await nina." }); await end(); await page.keyboard.type("tar"); l = await list("target"); is("completion of blocks", l.includes("target"), l.join()); await page.keyboard.press("Escape");
 for (const f of ["night-demo.js", "blocks-test.js"]) { const p = new URL("../stage/" + f, import.meta.url); if (!existsSync(p)) continue; await send({ type: "text", fresh: true, text: readFileSync(p, "utf8") }); await wait(2000); inc = await marks(); is(f + " has no mistakes", inc.length === 0, inc.join("\n")); }
+// Files and the network
+await send({ type: "text", fresh: true, text: 'import { readFile } from "node:fs/promises";\nconst fs = require("fs"), path = require("path");\nfs.writeFileSync(path.join("a", "b.txt"), "x", { flag: "a" });\nnina.log(fs.readFileSync("a", "utf8").length, (await readFile("a")).toString("base64"));\nconst r = await fetch("https://example.com", { method: "POST", headers: { a: "b" }, body: new URLSearchParams({ a: 1 }), signal: AbortSignal.timeout(500) });\nif (r.ok) nina.log((await r.json()).x);\n' }); await wait(2500);
+inc = await marks(); is("fetch and fs are known", inc.length === 0, inc.join("\n"));
+await end(); await page.keyboard.type("fs.readF"); l = await list("readFileSync"); is("completion of fs", l.includes("readFileSync"), l.join()); await page.keyboard.press("Escape");
+await send({ type: "text", fresh: true, text: 'require("fs").readFileSync(5);\nawait fetch("x", { method: 5 });\n' }); await wait(2500); inc = await marks(); is("and checked", inc.length === 2, inc.join("\n"));
 // Targets copied from Framing
 const text = () => page.evaluate(() => window.current().text), said = () => page.evaluate(() => window.sent.filter(x => x.type === "inserted").at(-1)?.text);
 const start = async t => { await send({ type: "text", fresh: true, text: t }); }, clean = async what => { await wait(2500); inc = await marks(); is(what, inc.length === 0, inc.join("\n")); };

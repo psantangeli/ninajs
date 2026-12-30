@@ -21,7 +21,7 @@ const libs = { nina: "", files: [], available: [] };
 let notFound = {};
 function setLibs() {
   const names = [...libs.available.map(n => JSON.stringify(n)), "(string & {})"].join(" | ");
-  const include = `/** Runs another JavaScript file here, once. Its top-level functions, constants and classes can then be used in this script.\n *\n * Looks in this script's folder first, then in the library folder, Documents\\\\N.I.N.A\\\\JavaScript. */\ndeclare function include(file: ${names}): void;`;
+  const include = `/** Runs another JavaScript file here, once. Its top-level functions, constants and classes can then be used in this script.\n *\n * Looks in this script's folder first, then in the script folders of the plugin's options. */\ndeclare function include(file: ${names}): void;`;
   js.setExtraLibs([{ content: libs.nina, filePath: "file:///nina.d.ts" }, { content: include, filePath: "file:///include.d.ts" }, ...libs.files]);
 }
 

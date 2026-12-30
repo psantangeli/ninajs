@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -33,6 +34,14 @@ static class PanelTest {
         async Task Shot(string name) { await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); var b = new RenderTargetBitmap((int)w.Width, (int)w.Height, 96, 96, PixelFormats.Pbgra32); b.Render(w); var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b)); using var f = File.Create(Path.Combine(dir, $"{++n}-{name}.png")); e.Save(f); }
         void Is(string what, bool ok) => Console.WriteLine((ok ? "PASS " : "FAIL ") + what);
         async Task<bool> Until(Func<bool> c, int ms = 15000) { for (var i = 0; i < ms / 20; i++) { if (c()) return true; await Task.Delay(20); } return false; }
+        // The options, as NINA shows them on its Plugins page
+        var page = new Templates()[typeof(NinaJsPlugin).Assembly.GetCustomAttribute<AssemblyTitleAttribute>()!.Title + "_Options"] as DataTemplate; var chosen = new Dictionary<string, object>();
+        var opts = new Options(Fake.Make<IPluginOptionsAccessor>((m, a) => { if (m.StartsWith("Get")) return chosen.GetValueOrDefault((string)a![0]!, a[1]!); chosen[(string)a![0]!] = a[1]!; return null; }));
+        w.Content = new System.Windows.Controls.ContentControl { ContentTemplate = page, Content = new { Options = opts }, Margin = new Thickness(12) }; System.Windows.Documents.TextElement.SetForeground(w, (Brush)Application.Current.Resources["PrimaryBrush"]); w.Width = 700; await Shot("options");
+        static IEnumerable<T> All<T>(DependencyObject o) where T : DependencyObject { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t) yield return t; foreach (var x in All<T>(c)) yield return x; } }
+        var ticks = All<System.Windows.Controls.CheckBox>(w).ToList(); var line = All<System.Windows.Controls.TextBox>(w).Single(); Is("options page", page != null && ticks.Count == 2 && ticks.All(t => t.IsChecked == false) && line.Text == Includes.Default);
+        ticks[0].IsChecked = true; ticks[1].IsChecked = true; line.Text = dir + ";" + @"Q:\gone"; line.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)!.UpdateSource(); await Shot("options-set");
+        Is("the page changes the options", Options.NetworkAllowed && Options.FilesAllowed && Includes.Libraries.Count == 2 && opts.Note.Contains("Q:\\gone does not exist")); opts.AllowFiles = opts.AllowNetwork = false; opts.DefaultCommand.Execute(null); Is("and Default brings the folder back", line.Text == Includes.Default); w.Content = view; w.Width = 520;
         await Shot("empty"); Is("nothing to run yet", !vm.CanRun && vm.CanLoad);
 
         var file = Path.Combine(dir, "ha-night.js"); File.WriteAllText(file, File.ReadAllText(Path.Combine(dir, "panel-test.js")));
@@ -213,6 +222,9 @@ static class PanelTest {
         await p.Submit("nina.atEnd(() => nina.log('parked'))"); await Until(() => !p.Busy); await p.Submit("await new Promise(() => {})"); await Until(() => vm.Status.IsActive); await Task.Delay(300); vm.StopCommand.Execute(null); Is("one that never answers ends its session, with the cleanup", await Until(() => !p.Busy, 8000) && vm.Journal.Lines.Any(e => e.Text == "parked") && vm.Journal.Lines.Any(e => e.Text.StartsWith("The command did not stop"))); await Same("typeof a", "\"undefined\"");
 
         await Same("nina.focuser", "{ Connected: false }"); await Same("nina.rotator.Position", "12.3"); Is("a device shows its values", (await Do("nina.camera")).Contains("CoolerPower: NaN"));
+
+        async Task Offers2(string text, string want) => Is($"Tab after {text}", (await p.Complete(text)).Options.Contains(want));
+        Options.FilesAllowed = true; await Do("const fs = require('fs'); fs.writeFileSync('typed.txt', 'hé')"); await Same("fs.readFileSync('typed.txt', 'utf8')", "\"hé\""); await Same("(await fs.promises.readdir('.')).includes('typed.txt')", "true"); await Offers2("fs.readF", "readFileSync"); Options.FilesAllowed = false; Is("a refusal at the prompt", (await Do("fs.readdirSync('.')")).Contains("File access is off")); Is("and for the network", (await Do("await fetch('http://127.0.0.1:1/')")).Contains("Network access is off"));
 
         // Reset
         await Do("const z = 1; include('lib'); nina.triggers.DitherAfterExposures({ AfterExposures: 1 })"); await Same("nina.atEnd(async () => { await nina.TakeExposure({ ExposureTime: 1 }); nina.log('bye'); })", "This runs when the session is reset"); vm.Journal.Lines.Clear();

@@ -75,7 +75,7 @@
   };
   const said = (e, source) => {
     const text = e.message.replace(/ \(\d+:\d+\)$/, "");
-    if (/'import' and 'export'/.test(text)) return "SyntaxError: import and export do not work here. Use include(\"file\")";
+    if (/'import' and 'export'/.test(text)) return "SyntaxError: import and export do not work at the prompt. Use include(\"file\"), or require(\"fs\") for a module";
     return `SyntaxError: ${text}` + (source.includes("\n") ? ` (line ${e.loc.line})` : "");
   };
 

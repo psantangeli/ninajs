@@ -37,6 +37,7 @@ public class ScriptPanelVM : DockableVM, IPromptHost {
         Title = "JavaScript"; AskWhereToSave = SaveDialog;
         if (Application.Current?.Resources["ScriptSVG"] is GeometryGroup g) ImageGeometry = g;
         options = new PluginOptionsAccessor(profile, Guid.Parse("5d1b8f0e-6c0f-4f0b-9a51-2f3c8a7e41d6"));
+        NinaJs.Includes.LibraryChanged += () => { if (opened) _ = SendIncludes(); };
         Prompt = new Prompt(this, Journal); Watch(monitor);
         // Scripts started by the JavaScript instruction in a normal sequence show here too
         ScriptContainer.Started += s => {

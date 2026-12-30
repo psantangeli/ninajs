@@ -6,9 +6,24 @@ namespace NinaJs;
 /// <summary>Finds the files that scripts name in include("focus").</summary>
 public static class Includes {
     /// <summary>Shared by all scripts. Beside NINA's own templates and sequences, so it is easy to find and back up.</summary>
-    public static string Library { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "N.I.N.A", "JavaScript");
+    public static readonly string Default = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "N.I.N.A", "JavaScript");
+    static string search = Default; static string[] libraries = [Default];
+    /// <summary>From the plugin's options, written like PATH: folders separated by semicolons, the first one that has the file wins.</summary>
+    public static string Search { get => search; set { if (search == value) return; search = value; libraries = Split(value) is { Count: > 0 } all ? all.ToArray() : [Default]; LibraryChanged?.Invoke(); } }
+    public static IReadOnlyList<string> Libraries => libraries;
+    /// <summary>The first of them.</summary>
+    public static string Library { get => libraries[0]; set => Search = value; }
 
-    /// <summary>The folder of the including file wins, then the main script's folder, then the library. Null when none has it.</summary>
+    /// <summary>As Windows reads PATH: quotes may surround a folder whose name has a semicolon, and %NAME% is filled in. Without entries that are no whole path.</summary>
+    static List<string> Split(string text) => Entries(text).Where(Good).Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    static bool Good(string folder) => folder.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathFullyQualified(folder);
+    static IEnumerable<string> Entries(string text) => Regex.Matches(text, "(?:\"[^\"]*\"?|[^;\"])+").Select(m => Environment.ExpandEnvironmentVariables(m.Value.Replace("\"", "")).Trim()).Where(e => e != "");
+    /// <summary>What the user should know about the entries, or empty.</summary>
+    public static string Problems(string text) => string.Join("\n", Entries(text).Select(e => !Good(e) ? $"{e} is left out, because it is not a whole path such as D:\\Scripts" : Path.TrimEndingDirectorySeparator(e) != Default && !Directory.Exists(e) ? $"{e} does not exist" : "").Where(p => p != ""));
+
+    public static event Action? LibraryChanged;
+
+    /// <summary>The folder of the including file wins, then the main script's folder, then the library folders in their order. Null when none has it.</summary>
     public static string? Find(string name, string? fromFile, string? mainFile) {
         if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
         var names = Path.HasExtension(name) ? new[] { name, name + ".js" } : new[] { name + ".js" };
@@ -16,11 +31,12 @@ public static class Includes {
         return null;
     }
     public static IEnumerable<string> Folders(string? fromFile, string? mainFile) =>
-        new[] { fromFile, mainFile }.Where(f => !string.IsNullOrEmpty(f)).Select(f => Path.GetDirectoryName(Path.GetFullPath(f!))!).Append(Library).Distinct(StringComparer.OrdinalIgnoreCase);
+        new[] { fromFile, mainFile }.Where(f => !string.IsNullOrEmpty(f)).Select(f => Path.GetDirectoryName(Path.GetFullPath(f!))!).Concat(Libraries).Distinct(StringComparer.OrdinalIgnoreCase);
 
     public static string Missing(string name, string? fromFile, string? mainFile) => $"include could not find \"{name}\". Looked in {string.Join(" and ", Folders(fromFile, mainFile))}";
 
-    public static void MakeLibrary() { try { Directory.CreateDirectory(Library); } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); } }
+    /// <summary>Only the default one. A folder that the user names is theirs to make.</summary>
+    public static void MakeLibrary() { if (Libraries.Contains(Default)) try { Directory.CreateDirectory(Default); } catch (Exception e) { NINA.Core.Utility.Logger.Error(e); } }
 
     // --- For the editor, which has to know without running anything. A name put together at run time is not seen.
 

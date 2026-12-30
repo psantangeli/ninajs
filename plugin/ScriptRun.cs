@@ -34,7 +34,7 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         main = Path.GetFullPath(file); included.Add(main); var fileName = Path.GetFileName(file);
         top = new Scope { Id = 0, Container = owner, Cts = CancellationTokenSource.CreateLinkedTokenSource(token) }; scopes[0] = top;
         ShowTriggers();
-        engine = new V8ScriptEngine(V8ScriptEngineFlags.EnableTaskPromiseConversion);
+        engine = new V8ScriptEngine(V8ScriptEngineFlags.EnableTaskPromiseConversion); AddModules(engine);
         Exception? failure = null;
         try {
             hooks = (ScriptObject)((ScriptObject)engine.Evaluate("prelude.js", Text("prelude.js"))).InvokeAsFunction(new HostApi(this));
@@ -365,6 +365,23 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
     static void Drop(Scope s, ISequenceTrigger t) { t.SequenceBlockTeardown(); s.Triggers.Remove(t); ((ITriggerable)s.Container).Remove(t); }
     void ShowTriggers() => owner.ShowTriggers(scopes.Values.OrderBy(s => s.Id).Where(s => !Cleaning(s)).Select(s => s.Container));
 
+    /// <summary>Something other than an instruction that a block waits for. It ends with the block.</summary>
+    async Task<T> Wait<T>(int ctx, Func<CancellationToken, Task<T>> work) {
+        var s = At(EnsureOpen(ctx)); await Task.Delay(1);
+        try { return await work(s.Token); }
+        catch (OperationCanceledException) when (HasEnded(s) && (Cleaning(s) || !token.IsCancellationRequested)) { throw new InvalidOperationException(BlockEnded); }
+    }
+    /// <summary>Paths start at the main script's folder. NINA's own program folder, where Windows would start, is no place for files.</summary>
+    string Full(string path) {
+        if (string.IsNullOrEmpty(path)) throw new ArgumentException("The path is empty");
+        return Path.GetFullPath(path, main != "" && Path.GetDirectoryName(Path.GetFullPath(main)) is { } d ? d : Includes.Library);
+    }
+    /// <summary>import fs from "fs" gives the same as require("fs").</summary>
+    static void AddModules(V8ScriptEngine e) {
+        foreach (var (name, exports) in Access.Modules) foreach (var id in new[] { name, "node:" + name })
+            e.DocumentSettings.AddSystemDocument(id, ModuleCategory.Standard, $"const all = require(\"{name}\"); export default all; export const {{ {string.Join(", ", exports)} }} = all;");
+    }
+
     /// <summary>The only object the script can reach. The first number says which block a call comes from.</summary>
     public class HostApi {
         readonly ScriptRun run;
@@ -380,7 +397,21 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         public string Read(string device, string name) => run.Known.Live.Read(device, name);
         public string SwitchValue(string name) => run.Known.Live.SwitchValue(name);
         public string Images() => run.Known.Live.Images();
-        public Task<string> LastImage(int ctx) { var s = run.At(run.EnsureOpen(ctx)); return run.Known.Live.LastImage(s.Token); }
+        public Task<string> LastImage(int ctx) => run.Wait(ctx, run.Known.Live.LastImage);
+        // fetch and fs. Access asks the options each time
+        public void Allow(string what) { if (what == "network") Access.Network(); else Access.Files(); }
+        public Task<Access.Answer> Fetch(int ctx, string url, string method, string headers, object? body, double ms) { var b = body is null or Undefined ? null : Access.Content(body, "utf8"); return run.Wait(ctx, t => Access.Fetch(url, method, headers, b, ms, t)); }
+        public Access.Bytes Encode(string text, string encoding) => new(Access.Encode(text, encoding));
+        public Access.Bytes Bytes(object array) => new(Access.Content(array, "utf8"));
+        public string Full(string path) => run.Full(path);
+        public Access.Bytes FileRead(string path) => Access.Read(run.Full(path));
+        public Task<Access.Bytes> FileReadLater(string path) { var p = run.Full(path); return Later(() => Access.Read(p)); }
+        public string FileWrite(string path, object data, string encoding, string flag) => Access.Write(run.Full(path), Access.Content(data, encoding), flag);
+        public Task<string> FileWriteLater(string path, object data, string encoding, string flag) { var p = run.Full(path); var b = Access.Content(data, encoding); return Later(() => Access.Write(p, b, flag)); }
+        public string FileDo(string what, string path, string to, bool deep) => Access.Do(what, run.Full(path), to == "" ? "" : run.Full(to), deep);
+        public Task<string> FileDoLater(string what, string path, string to, bool deep) { var p = run.Full(path); var q = to == "" ? "" : run.Full(to); return Later(() => Access.Do(what, p, q, deep)); }
+        // Later than this call, so that the script takes the answer up in a turn of its own
+        static async Task<T> Later<T>(Func<T> f) { await Task.Delay(1); return f(); }
         public object AddTrigger(int ctx, string name, string json, string functions) => new TriggerHandle(run.AddTrigger(ctx, name, json, functions));
         public void RemoveTrigger(object trigger) { if (trigger is TriggerHandle h) run.RemoveTrigger(h.Trigger); }
         public bool When(int ctx, string name, string json) => run.When(ctx, name, json);
