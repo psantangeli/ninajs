@@ -29,14 +29,36 @@ object? Do(Action x) { x(); return null; }
 object Hist(string _) => typeof(IImageHistoryVM).GetProperty("ImageHistory")!.PropertyType.IsInstanceOfType(hist) ? hist : Activator.CreateInstance(typeof(NINA.Core.Utility.AsyncObservableCollection<>).MakeGenericType(typeof(NINA.WPF.Base.Model.ImageHistoryPoint)), hist)!;
 var failNext = false; var exposureMs = 50;
 var camera = Fake.Make<ICameraMediator>((m, a) => m == "GetInfo" ? new CameraInfo { Connected = true, CanSetTemperature = true } : null);
-var imaging = Fake.Make<IImagingMediator>((m, a) => m == "CaptureImage" ? Capture((CaptureSequence)a![0]!, (CancellationToken)a[1]!) : null);
+var imaging = Fake.Make<IImagingMediator>((m, a) => m == "CaptureImage" && ((CaptureSequence)a![0]!).ImageType == "FLAT" ? Flat((CaptureSequence)a[0]!) : m == "PrepareImage" ? Task.FromResult(Fake.Make<NINA.Image.Interfaces.IRenderedImage>((_, _) => null)) : m == "CaptureImage" ? Capture((CaptureSequence)a![0]!, (CancellationToken)a[1]!) : null);
+// A panel that gives 10000 counts per second
+Task<NINA.Image.Interfaces.IExposureData> Flat(CaptureSequence s) {
+    ev.Enqueue(FormattableString.Invariant($"flat {s.ExposureTime:0.##}s {s.FilterType?.Name} gain {s.Gain} bin {s.Binning.X}"));
+    var stat = Fake.Make<NINA.Image.Interfaces.IImageStatistics>((m, _) => m == "get_Mean" ? 10000 * s.ExposureTime : null); var md = new NINA.Image.ImageData.ImageMetaData();
+    var data = Fake.Make<NINA.Image.Interfaces.IImageData>((m, _) => m switch { "get_Statistics" => new Nito.AsyncEx.AsyncLazy<NINA.Image.Interfaces.IImageStatistics>(() => Task.FromResult(stat)), "get_MetaData" => md, "get_Properties" => new NINA.Image.ImageData.ImageProperties(10, 10, 16, false, 0, 0), _ => null });
+    return Task.FromResult(Fake.Make<NINA.Image.Interfaces.IExposureData>((m, _) => m switch { "get_BitDepth" => 16, "get_MetaData" => md, "ToImageData" => Task.FromResult(data), _ => null }));
+}
 async Task<NINA.Image.Interfaces.IExposureData> Capture(CaptureSequence s, CancellationToken t) {
     ev.Enqueue($"expose {s.ExposureTime}s"); await Task.Delay(exposureMs, t); if (failNext) { failNext = false; throw new Exception("camera lost"); }
     var md = new NINA.Image.ImageData.ImageMetaData(); return Fake.Make<NINA.Image.Interfaces.IExposureData>((m, a) => m == "get_MetaData" ? md : m == "ToImageData" ? Task.FromException<NINA.Image.Interfaces.IImageData>(new Exception("no image in test")) : null);
 }
 var guider = Fake.Make<IGuiderMediator>((m, a) => m == "GetInfo" ? new GuiderInfo { Connected = true } : m == "Dither" ? Dither() : null);
 Task<bool> Dither() { ev.Enqueue("dither"); return Task.FromResult(true); }
-var profile = Fake.Make<IProfileService>((m, a) => m == "get_ActiveProfile" ? Fake.Make<IProfile>((m2, _) => m2 == "get_ImageFileSettings" ? Fake.Make<IImageFileSettings>((m3, _) => m3 == "get_FilePath" ? "C:\\" : null) : null) : null);
+var filters = new NINA.Core.Utility.ObserveAllCollection<NINA.Core.Model.Equipment.FilterInfo>(new[] { new NINA.Core.Model.Equipment.FilterInfo("L", 0, 0), new NINA.Core.Model.Equipment.FilterInfo("Ha", 0, 1) });
+var wheel = Fake.Make<IFilterWheelMediator>((m, a) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo { Connected = true } : m == "ChangeFilter" ? Filter((NINA.Core.Model.Equipment.FilterInfo)a![0]!) : null);
+Task<NINA.Core.Model.Equipment.FilterInfo> Filter(NINA.Core.Model.Equipment.FilterInfo f) { ev.Enqueue("filter " + f.Name); return Task.FromResult(f); }
+var panel = new NINA.Equipment.Equipment.MyFlatDevice.FlatDeviceInfo { Connected = true, SupportsOpenClose = true, SupportsOnOff = true, MinBrightness = 0, MaxBrightness = 100 };
+object? Panel(string m, object?[]? a) {
+    switch (m) {
+        case "GetInfo": return panel;
+        case "SetBrightness": ev.Enqueue("brightness " + a![0]); panel.Brightness = Convert.ToInt32(a[0]); break;
+        case "ToggleLight": ev.Enqueue("light " + a![0]); panel.LightOn = (bool)a[0]!; break;
+        case "OpenCover" or "CloseCover": ev.Enqueue(m); panel.CoverState = m == "OpenCover" ? NINA.Equipment.Interfaces.CoverState.Open : NINA.Equipment.Interfaces.CoverState.Closed; break;
+        default: return null;
+    }
+    return Task.CompletedTask;
+}
+var cover = Fake.Make<IFlatDeviceMediator>(Panel);
+var profile = Fake.Make<IProfileService>((m, a) => m == "get_ActiveProfile" ? Fake.Make<IProfile>((m2, _) => m2 == "get_ImageFileSettings" ? Fake.Make<IImageFileSettings>((m3, _) => m3 == "get_FilePath" ? "C:\\" : null) : m2 == "get_FilterWheelSettings" ? Fake.Make<IFilterWheelSettings>((m3, _) => m3 == "get_FilterWheelFilters" ? filters : null) : null) : null);
 var saver = Fake.Make<IImageSaveMediator>((_, _) => null);
 
 // Named out of order and one name twice, as a real device may have them
@@ -45,7 +67,9 @@ System.Collections.ObjectModel.ReadOnlyCollection<NINA.Equipment.Interfaces.IWri
 void Device(params string[]? names) { switchNames = names; switchList = names == null ? null : new(names.Select((n, i) => Fake.Make<NINA.Equipment.Interfaces.IWritableSwitch>((m, _) => m switch { "get_Name" => n, "get_Id" => (short)(i + 5), "get_Maximum" => 12.0, "Equals" => null, _ => null })).ToList()); }
 var switches = Fake.Make<ISwitchMediator>((m, a) => m == "GetInfo" ? new NINA.Equipment.Equipment.MySwitch.SwitchInfo { Connected = switchNames != null, WritableSwitches = switchList } : m == "SetSwitchValue" ? Do(() => ev.Enqueue(FormattableString.Invariant($"switch {a![0]} = {a[1]}"))) ?? Task.CompletedTask : null);
 var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(), new NINA.Sequencer.SequenceItem.Switch.SetSwitchValue(switches),
-    new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, null!, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)) };
+    new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, null!, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)),
+   new NINA.Sequencer.SequenceItem.FlatDevice.AutoExposureFlat(profile, camera, imaging, saver, history, wheel, cover), new SmartExposure(profile, camera, imaging, saver, history, wheel, guider), new TakeManyExposures(profile, camera, imaging, saver, history),
+    new NINA.Sequencer.SequenceItem.FlatDevice.TrainedFlatExposure(profile, camera, imaging, saver, history, wheel, cover) };
 var trig = new ISequenceTrigger[] { new DitherAfterExposures(guider, history, profile) };
 var conds = new ISequenceCondition[] { new LoopCondition(), new TimeSpanCondition(), new StopAfter(), new Gate(), new AltitudeCondition(profile), new AboveHorizonCondition(profile) };
 var trace = Where.Seen;
@@ -108,6 +132,16 @@ await T("lines, counts and triggers are followed", D + "\nasync function shoot()
 await T("skip one instruction", X + X, (c, s) => s == "expose 1s | expose 1s" && c.Monitor.Events.Any(e => e.Result.StartsWith("skipped")) && S(c, SequenceEntityStatus.FINISHED), (o, c, t) => { exposureMs = 1500; _ = Task.Delay(900).ContinueWith(_ => c.SkipInstruction()); });
 exposureMs = 50;
 {
+    const string Flats = "MinExposure: 0, MaxExposure: 10, HistogramTargetPercentage: 0.38, HistogramTolerancePercentage: 0.1";
+    await T("a set of flats", "await nina.AutoExposureFlat({ " + Flats + ", Iterations: 4, Filter: 'Ha', Gain: 100, Binning: { X: 2, Y: 2 }, Brightness: 30, KeepPanelClosed: true });", (c, s) => s == "CloseCover | light True | brightness 30 | flat 5s Ha gain 100 bin 2 | flat 2.49s Ha gain 100 bin 2 | filter Ha | flat 2.49s  gain 100 bin 2 | flat 2.49s  gain 100 bin 2 | flat 2.49s  gain 100 bin 2 | light False" && S(c, SequenceEntityStatus.FINISHED));
+    await T("the next one starts afresh", "for (const f of ['L', 'Ha']) await nina.AutoExposureFlat({ " + Flats + ", Iterations: 2, Filter: f }); await nina.AutoExposureFlat({ " + Flats + " });", (c, s) => s.Split("flat 2.49s L ").Length == 2 && s.Split("flat 2.49s Ha ").Length == 2 && s.Split("flat 2.49s  ").Length == 4 && s.Split("OpenCover").Length == 4);
+    await T("what it decides by itself is explained", "for (const s of [{ ExposureTime: 2 }, { ImageType: 'DARK' }, { OnOff: true }, { Frames: 3 }]) try { await nina.AutoExposureFlat(s); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("AutoExposureFlat finds the exposure time by itself, between MinExposure and MaxExposure") && c.Log.Contains("sets the image type") && c.Log.Contains("switches the light") && c.Log.Contains("no setting Frames. It has: ") && c.Log.Contains("Iterations"));
+    await T("smart exposure", "await nina.SmartExposure({ Iterations: 4, ExposureTime: 3, Filter: 'L', AfterExposures: 2 });", (c, s) => s.Replace(" | filter L", "") == "filter L | expose 3s | expose 3s | dither | expose 3s | expose 3s" && S(c, SequenceEntityStatus.FINISHED));
+    await T("many exposures, with a trigger of the script between them", D + "await nina.TakeManyExposures({ Iterations: 3, ExposureTime: 1 });", (c, s) => s.StartsWith("expose 1s | dither | expose 1s | dither | expose 1s") && S(c, SequenceEntityStatus.FINISHED));
+    await T("a lost frame is told", "nina.log(await nina.TakeManyExposures({ Iterations: 3, ExposureTime: 1 }));", (c, s) => s == "expose 1s | expose 1s | expose 1s" && c.Log.Contains("TakeExposure failed: camera lost") && c.Log.Contains("FINISHED"), (o, c, _) => failNext = true);
+    await T("many exposures in a loop with a condition", "await nina.loopWhile(nina.conditions.LoopCondition({ Iterations: 2 }), () => nina.TakeManyExposures({ Iterations: 2, ExposureTime: 1 }));", (c, s) => s == "expose 1s | expose 1s | expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED));
+    { var ts = catalog.Types(); int a = ts.IndexOf("interface AutoExposureFlatSettings"); var shape = ts[a..ts.IndexOf("\n}", a)]; Console.WriteLine(shape);
+      await T("the editor knows these settings", "nina.log(nina.list().find(e => e.name === 'AutoExposureFlat').settings)", (c, s) => shape.Contains("Iterations?: number") && shape.Contains("Filter?: \"L\" | \"Ha\"") && shape.Contains("Brightness?") && !shape.Contains("ExposureTime") && !shape.Contains("OnOff") && !shape.Contains("IsExpanded") && c.Log.Contains("Iterations") && !c.Log.Contains("IsExpanded")); }
     Device("Mount", "Flat Panel", "Dew A", "Dew A", "Camera");
     await T("a switch by name", "await nina.SetSwitchValue({ Switch: 'Flat Panel', Value: 10.25 }); await nina.SetSwitchValue({ Value: 1, Switch: 'camera' }); await nina.SetSwitchValue({ SwitchIndex: 2, Value: 3 }); await nina.SetSwitchValue({ Switch: 0, Value: 4 }); await nina.SetSwitchValue({ SwitchIndex: 'Mount', Value: 5 });", (c, s) => s == "switch 1 = 10.25 | switch 4 = 1 | switch 2 = 3 | switch 0 = 4 | switch 0 = 5" && S(c, SequenceEntityStatus.FINISHED));
     await T("switch names that do not work", "for (const s of [{ Switch: 'Flats' }, { Switch: 'Dew A' }, { Switch: 'Mount', SwitchIndex: 2 }, { Switch: 'Mount', Value: 13 }]) try { await nina.SetSwitchValue(s); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("There is no switch called \"Flats\"") && c.Log.Contains("There is: \"Mount\", \"Flat Panel\"") && c.Log.Contains("Several switches are called \"Dew A\": numbers 2, 3") && c.Log.Contains("not both") && c.Log.Contains("SetSwitchValue failed"));

@@ -99,15 +99,22 @@ public class TypeWriter(IReadOnlyList<ISequenceItem> items, IReadOnlyList<ISeque
     string SettingsOf(object e) {
         if (named.TryGetValue(e.GetType(), out var id)) return id;
         id = named[e.GetType()] = Unique(e.GetType().Name + "Settings");
-        var body = string.Join("\n", Catalog.Settings(e.GetType()).Where(Useful).OrderBy(p => p.Name is "ErrorBehavior" or "Attempts").Select(p => Setting(p, e, "  ")));
+        var body = string.Join("\n", Catalog.Offered(e).Where(s => Useful(s.Setting)).OrderBy(s => s.Setting.Name is "ErrorBehavior" or "Attempts").Select(s => Setting(s.Setting, s.Of, "  ", s.Of == e ? "" : About(s.Of, s.Setting.Name))));
         if (Catalog.HasSwitches(e)) body = $"  /** The switch by its name, instead of SwitchIndex. The names are known while the device is connected. */\n  Switch?: {string.Join(" | ", Catalog.SwitchNames(e).Select(Quote).Append("(string & {})"))};\n" + body;
         shapes.AppendLine($"interface {id} {{\n{body}\n}}"); return id;
     }
     string Unique(string name) { var id = Id(name); for (var n = 2; named.ContainsValue(id); n++) id = Id(name) + n; return id; }
 
-    string Setting(PropertyInfo p, object? owner, string indent) {
+    /// <summary>What a setting means that comes from a part of the instruction.</summary>
+    static string About(object part, string setting) => (part, setting) switch {
+        (LoopCondition, "Iterations") => "How many frames are taken. ",
+        (NINA.Sequencer.Trigger.Guider.DitherAfterExposures, "AfterExposures") => "Dithers after this many frames, 0 for never. ",
+        (NINA.Sequencer.SequenceItem.FilterWheel.SwitchFilter, "Filter") => "Without it the filter stays as it is. ",
+        _ => "" };
+
+    string Setting(PropertyInfo p, object? owner, string indent, string about = "") {
         var start = owner == null ? null : Try(() => Start(p.GetValue(owner)), null);
-        return (start == null ? "" : $"{indent}/** Starts as `{Doc(start)}`. */\n") + $"{indent}{p.Name}?: {Of(p, owner)};";
+        return (start == null && about == "" ? "" : $"{indent}/** {(about + (start == null ? "" : $"Starts as `{Doc(start)}`.")).Trim()} */\n") + $"{indent}{p.Name}?: {Of(p, owner)};";
     }
     static string? Start(object? v) => v switch {
         null => null, string s => s.Length is 0 or > 60 ? null : "\"" + s.Replace('`', '\'') + "\"", bool x => x ? "true" : "false", Enum e => "\"" + e + "\"", BinningMode m => $"{{ X: {m.X}, Y: {m.Y} }}",

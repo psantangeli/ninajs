@@ -258,7 +258,11 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         item.SequenceBlockInitialize(); item.SequenceBlockStarted();
         Exception? failure = null;
         var root = ItemUtility.GetRootContainer(owner);
-        Task OnFailure(object from, SequenceEntityFailureEventArgs e) { if (ReferenceEquals(from, item)) failure = e.Exception; return Task.CompletedTask; }
+        Task OnFailure(object from, SequenceEntityFailureEventArgs e) { 
+            if (ReferenceEquals(from, item)) failure = e.Exception;
+            // One frame of many: NINA goes on with the next, so the script is not interrupted, but it should be known
+            else if (from is ISequenceEntity part && Within(part, item)) owner.AddLog($"{part.GetType().Name} failed: {e.Exception.Message.Split('\n')[0]}");
+            return Task.CompletedTask; }
         if (root != null) root.FailureEvent += OnFailure;
         try {
             if (!free) await Triggers(s.Container, () => ScriptContainer.TriggersBefore(s.Container, s.Previous, item, progress, stop), stop);
@@ -276,6 +280,8 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         }
         return item.Status.ToString();
     }
+
+    static bool Within(ISequenceEntity part, ISequenceItem whole) { for (var c = part.Parent; c != null; c = c.Parent) if (ReferenceEquals(c, whole)) return true; return false; }
 
     async Task Triggers(ISequenceContainer from, Func<Task> run, CancellationToken stop) { await triggerTurn.WaitAsync(stop); try { using var watch = owner.WatchTriggers(from); await run(); } finally { triggerTurn.Release(); } }
 
