@@ -4,6 +4,8 @@ namespace NinaJs;
 static class Description {
     public const string Short = "Control NINA with JavaScript instead of the advanced sequencer. Write, run and follow scripts in their own panel, with every sequencer instruction, trigger and condition as a function, those of your other plugins too.";
     public const string Long = """
+The [reference (PDF)](https://github.com/psantangeli/ninajs/blob/main/docs/nina-javascript-reference.pdf) describes every instruction, trigger and condition with its settings. It is also in the plugin's folder.
+
 ## Getting started
 
 1. Open the **Imaging** page and turn on the **JavaScript** panel with its button at the top.
