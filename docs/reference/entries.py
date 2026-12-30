@@ -128,9 +128,9 @@ add(INS, c, "ConnectAllEquipment", "Connects every device saved in the profile."
 add(INS, c, "DisconnectEquipment", "Disconnects one device.", [("SelectedDevice", "text", '"Camera"', DEV)], "", [], 'await nina.DisconnectEquipment({ SelectedDevice: "Focuser" });')
 add(INS, c, "DisconnectAllEquipment", "Disconnects every device.", [], "", [], 'await nina.DisconnectAllEquipment();')
 add(INS, c, "SwitchProfile", "Disconnects everything, changes to another profile and connects its devices.", [
-  ("SelectedProfileId", "text", "first profile", "The profile's id. It is the name of the profile's file, without `.profile`, in `%LOCALAPPDATA%\\NINA\\Profiles`."),
+  ("SelectedProfileId", "text", "first profile", "The profile's name, as NINA shows it. Capital letters do not matter. Its id works too."),
   ("Reconnect", "true / false", "true", "`false` leaves the new profile's devices disconnected.")], "",
-  ["Skipped if that profile is already active."], 'await nina.SwitchProfile({ SelectedProfileId: "01234567-89ab-cdef-0123-456789abcdef" });')
+  ["Skipped if that profile is already active.", "A name that is wrong, or that several profiles share, is an error."], 'await nina.SwitchProfile({ SelectedProfileId: "Travel" });')
 
 # ---- Dome
 c = "Dome"
@@ -307,8 +307,12 @@ F = [
 ("nina.atEnd", "nina.atEnd(async () => { ... }, { minutes })", "Runs the function when the current block or the script ends for any reason: finished, failed or stopped.", [
   ("minutes", "number", "30", "How long it may take after Stop.")], ["No `await`: it only registers the function.", "The last one added runs first.", "Triggers and conditions do not run during cleanup.", "Pressing Stop now skips the cleanup."],
   'nina.atEnd(async () => {\n  await nina.WarmCamera({ Duration: 10 });\n  await nina.ParkScope();\n}, { minutes: 20 });'),
-("nina.triggers", "nina.triggers.Name({ settings })", "Adds a trigger. NINA checks it before and after each instruction until the block it was added in ends.", [], ["No `await`.", "Returns an object with `remove()`, which takes the trigger away early.", "If a trigger fails, NINA logs it and the script goes on.", "See the [[#triggers|list of triggers]]."],
-  'const dither = nina.triggers.DitherAfterExposures({ AfterExposures: 3 });\nawait nina.TakeExposure({ ExposureTime: 60 });\ndither.remove();'),
+("nina.triggers", "nina.triggers.Name({ settings }, async () => { ... })", "Adds a trigger. NINA checks it before and after each instruction until the block it was added in ends.", [("settings", "object", "", "The trigger's parameters."), ("function", "function", "", "Optional. Runs in place of what the trigger does.")],
+  ["No `await`.", "Returns an object with `remove()`, which takes the trigger away early.", "If a trigger or its function fails, that is written to the log and the script goes on.", "While a trigger's function runs, other triggers wait.",
+   "Autofocus triggers count from the last autofocus, so a function given to one should call [[RunAutofocus]].",
+   "Some triggers of plugins hold instructions of their own, such as When Unsafe of Sequencer Powerups. There the function is those instructions. If there are several places, name them: `{ Instructions: async () => { ... }, ElseInstructions: async () => { ... } }`.",
+   "The interrupt triggers of Sequencer Powerups act only between instructions in a script. To end a running exposure, use [[nina.loopWhile]] with [[SafetyMonitorCondition]].", "See the [[#triggers|list of triggers]]."],
+  'const dither = nina.triggers.DitherAfterExposures({ AfterExposures: 3 });\nawait nina.TakeExposure({ ExposureTime: 60 });\ndither.remove();\n\n// The same timing, with something else to do\nnina.triggers.DitherAfterExposures({ AfterExposures: 20 }, async () => {\n  await nina.Center();\n});'),
 ("nina.conditions", "nina.conditions.Name({ settings })", "Makes a condition for [[nina.loopWhile]]. It does nothing by itself.", [], ["See the [[#conditions|list of conditions]]."],
   'const highEnough = nina.conditions.AltitudeCondition({ Data: { Offset: 30 } });\nawait nina.loopWhile(highEnough, async () => { await nina.TakeExposure({ ExposureTime: 60 }); });'),
 ("nina.when", "nina.when.Name({ settings })", "Asks a condition once, now, and gives `true` or `false`.", [], ["No `await`.", "Works with every condition except [[LoopCondition]] and [[TimeSpanCondition]]."],
@@ -316,6 +320,24 @@ F = [
 ("include", 'include("name")', "Runs another script file here. Its top-level functions, constants and classes can then be used.", [("name", "text", "", "File name. `.js` may be left out.")],
   ["Looks in the including file's folder, then the main script's folder, then `Documents\\N.I.N.A\\JavaScript`.", "Each file runs only once per run.", "An included file cannot use `await` outside an async function."],
   'include("camera-tools");'),
+("nina.template", 'await nina.template("name")', "Runs a template saved on NINA's sequencer page, or a whole sequence file, as one instruction.", [("name", "text", "", "The template's name, or the full path of a sequence file. Capital letters do not matter.")],
+  ["If two folders have a template with that name, put the folder in front: `\"Galaxies/LRGB\"`.", "Inside [[nina.target]], a template whose target is empty gets that target.", "A sequence file runs its start, target and end areas one after the other, under its own triggers.", "Fails if the template uses elements that this NINA does not have."],
+  'await nina.target("M31", { ra: "00:42:44", dec: "+41:16:09" }, async () => {\n  await nina.template("LRGB");\n});\nawait nina.template("D:/Astro/tonight.json");'),
+("nina.templates", "nina.templates()", "Gives the names of the saved templates as an array.", [], ["No `await`.", "NINA's own examples are included."], 'nina.log(nina.templates());'),
+("nina.savedTarget", 'nina.savedTarget("name")', "Gives a target from the target list of NINA's sequencer page, as `{ name, ra, dec, rotation }`.", [("name", "text", "", "The target's name. Capital letters do not matter.")],
+  ["No `await`.", "The result can be used in [[nina.target]] as it is.", "A name that is not there is an error that lists the names."],
+  'const t = nina.savedTarget("NGC 7000");\nawait nina.target(t.name, t, async () => {\n  await nina.Center();\n});'),
+("nina.savedTargets", "nina.savedTargets()", "Gives all saved targets as an array.", [], ["No `await`.", "Each one is like the result of [[nina.savedTarget]]."],
+  'for (const t of nina.savedTargets()) nina.log(t.name, t.ra, t.dec);'),
+("nina.planetariumTarget", "await nina.planetariumTarget()", "Gives what is selected now in the planetarium program that NINA's options name, such as Stellarium.", [], ["The result is like that of [[nina.savedTarget]].", "Fails if nothing is selected there or the program does not answer."],
+  'const t = await nina.planetariumTarget();\nawait nina.target(t.name, t, async () => {\n  await nina.Center();\n});'),
+("nina.lastImage", "await nina.lastImage()", "Gives what NINA found in the last light frame or snapshot: HFR, stars, brightness, guiding error and more. See [[Image]].", [],
+  ["NINA analyzes and saves an image while the script goes on, so this waits until that is done, at most 3 minutes.", "Flats, darks and bias frames do not count.", "Fails if there is no light frame or snapshot yet."],
+  'await nina.TakeExposure({ ExposureTime: 60 });\nconst image = await nina.lastImage();\nnina.log("HFR", image.HFR, "with", image.Stars, "stars");\nif (image.HFR > 3) await nina.RunAutofocus();'),
+("nina.images", "nina.images()", "Gives every finished light frame and snapshot in NINA's image history as an array, the oldest first.", [], ["No `await`.", "Each one has the [[Image]]."],
+  'const ha = nina.images().filter(i => i.Filter === "Ha");\nnina.log(ha.length, "Ha frames so far");'),
+("nina.switchValue", 'nina.switchValue("name")', "Gives the value of a switch now, also of one that can only be read.", [("name", "text", "", "The switch's name, as NINA shows it. Capital letters do not matter.")],
+  ["No `await`.", "To set a switch, use [[SetSwitchValue]].", "A wrong name is an error that lists the right ones."], 'if (nina.switchValue("Dew Heater") === 0)\n  await nina.SetSwitchValue({ Switch: "Dew Heater", Value: 1 });'),
 ("nina.log", "nina.log(value, ...)", "Writes to the panel's history and to NINA's log.", [], [], 'nina.log("Frame", 3, "of", 20);'),
 ("nina.progress", "nina.progress(done, total, text)", "Fills the panel's progress bar.", [("done", "number", "", "How many are done."), ("total", "number", "", "How many there are."), ("text", "text", "empty", "A label.")], [], 'nina.progress(3, 10, "Ha");'),
 ("nina.from", 'nina.from("Plugin")', "Uses one plugin's version of an element, when several plugins share its name.", [("Plugin", "text", "", "The plugin's name, as `nina.list()` shows it. NINA's own is `\"NINA.Sequencer\"`.")],
@@ -336,6 +358,10 @@ T = [
   ("Comparator", "[[Comparison]]", '"GREATER_THAN"', "Used only by the Sun and Moon elements."), ("Coordinates", "[[RaDec]]", "target's", "The position to watch. Not needed inside [[nina.target]] or for the Sun and Moon.")], [],
   'await nina.WaitForAltitude({ Data: { Offset: 35, Coordinates: { RAHours: 0, RAMinutes: 42, DecDegrees: 41, DecMinutes: 16 } } });'),
 ("Comparison", "Comparator", "A comparison, as text.", [], ["For the Sun's and Moon's altitude use `\"GREATER_THAN\"` or `\"LESS_THAN\"`.", "[[MoonIlluminationCondition]] also takes `\"GREATER_THAN_OR_EQUAL\"` and `\"LESS_THAN_OR_EQUAL\"`."], ''),
+("Image", "Image values", "What [[nina.lastImage]] and [[nina.images]] give for one image.", [("Type", "text", "", "`\"LIGHT\"` or `\"SNAPSHOT\"`."), ("Filter", "text", "", "The filter's name, or empty."), ("Duration", "number", "", "Exposure time in seconds."),
+  ("HFR", "number", "", "Half flux radius of the stars in pixels. NaN if no star was found."), ("Stars", "number", "", "How many stars were found."), ("Mean", "number", "", "Average brightness."), ("Median", "number", "", "Median brightness."), ("StDev", "number", "", "Standard deviation of the brightness."), ("MAD", "number", "", "Median absolute deviation of the brightness."),
+  ("RMS", "number", "", "Total guiding error during the exposure in arcseconds. NaN without guiding."), ("FocuserPosition", "number", "", "Steps."), ("RotatorPosition", "number", "", "Degrees."), ("Target", "text", "", "The target's name, or empty."), ("Time", "date", "", "When it was taken."), ("Path", "text", "", "Where the file was saved.")],
+  ["`Mean`, `Median`, `StDev` and `MAD` are NaN if NINA did not work them out."], ''),
 ("Binning", "Binning", "Pixels to combine each way.", [("X", "int", "", "Give both."), ("Y", "int", "", "Give both.")], [], 'await nina.TakeExposure({ ExposureTime: 60, Binning: { X: 2, Y: 2 } });'),
 ("TimeName", "Time names (SelectedProvider)", "Events that [[WaitForTime]] and [[TimeCondition]] understand, worked out for the site in the profile.", [], [], ''),
 ]
@@ -359,3 +385,69 @@ for (const t of imagingTargets)
     await nina.CenterAndRotate();
     await nina.TakeManyExposures({ Iterations: 10, ExposureTime: 120 });
   });'''
+
+# ---- Live values: device, title, what is special, values (name, type, meaning), what it can do. Those that every device has are in COMMON.
+COMMON = [("Connected", "true / false", "Can always be read. Everything else is an error without a connection."), ("Name", "text", "The device's name."), ("DisplayName", "text", "The name as NINA's list of devices shows it."),
+  ("Description", "text", "The driver's description."), ("DeviceId", "text", "The driver's id."), ("DriverInfo", "text", "About the driver."), ("DriverVersion", "text", "Version of the driver."), ("SupportedActions", "list of text", "Special actions that the driver offers.")]
+PIER = '`"pierEast"`, `"pierWest"` or `"pierUnknown"`.'
+MODES = '`"Sidereal"`, `"Lunar"`, `"Solar"`, `"King"`, `"Custom"` or `"Stopped"`'
+LIVE = [
+("camera", "Camera", [], [
+  ("Temperature", "number", "Sensor temperature in °C."), ("TemperatureSetPoint", "number", "Target temperature in °C."), ("CoolerOn", "true / false", "Whether the cooler is on."), ("CoolerPower", "number", "Percent."), ("DewHeaterOn", "true / false", "Whether the dew heater is on."),
+  ("CameraState", "text", '`"Idle"`, `"Waiting"`, `"Exposing"`, `"Reading"`, `"Download"`, `"Error"`, `"LoadingFile"` or `"NoState"`.'), ("IsExposing", "true / false", "Whether an exposure is running."), ("ExposureEndTime", "date", "When the running exposure ends, or the last one ended."), ("LastDownloadTime", "number", "Seconds."),
+  ("Gain", "number", "What the camera is set to now."), ("GainMin", "number", "Lowest gain."), ("GainMax", "number", "Highest gain."), ("Gains", "list of numbers", "The gains to choose from, if the camera has a fixed list."), ("DefaultGain", "number", "Used when an instruction has `Gain: -1`."),
+  ("Offset", "number", "What the camera is set to now."), ("OffsetMin", "number", "Lowest offset."), ("OffsetMax", "number", "Highest offset."), ("DefaultOffset", "number", "Used when an instruction has `Offset: -1`."),
+  ("BinX", "number", "Binning across."), ("BinY", "number", "Binning down."), ("BinningModes", "list", "What the camera offers, each as `{ Name, X, Y }`."),
+  ("ReadoutMode", "number", "Current mode, as a position in `ReadoutModes`."), ("ReadoutModes", "list of text", "Names of the modes."), ("ReadoutModeForNormalImages", "number", "Mode that instructions use."), ("ReadoutModeForSnapImages", "number", "Mode that snapshots use."),
+  ("USBLimit", "number", "Current USB limit."), ("USBLimitMin", "number", "Lowest."), ("USBLimitMax", "number", "Highest."),
+  ("XSize", "number", "Width of the sensor in pixels."), ("YSize", "number", "Height of the sensor in pixels."), ("PixelSize", "number", "Micrometers."), ("BitDepth", "number", "Bits per pixel."), ("ElectronsPerADU", "number", "Electrons for one step of brightness."),
+  ("SensorType", "text", '`"Monochrome"`, `"Color"`, or the color pattern: `"RGGB"`, `"BGGR"`, `"GBRG"`, `"GRBG"`, `"CMYG"`, `"CMYG2"`, `"LRGB"`, `"GRGB"`, `"GBGR"`, `"RGBG"` or `"BGRG"`.'), ("BayerOffsetX", "number", "Shift of the color pattern across."), ("BayerOffsetY", "number", "Shift of the color pattern down."),
+  ("ExposureMin", "number", "Shortest exposure in seconds."), ("ExposureMax", "number", "Longest exposure in seconds."), ("Battery", "number", "Percent."), ("LiveViewEnabled", "true / false", "Whether live view is running."),
+  ("IsSubSampleEnabled", "true / false", "Whether only a part of the sensor is used."), ("SubSampleX", "number", "Left edge of that part in pixels."), ("SubSampleY", "number", "Top edge."), ("SubSampleWidth", "number", "Width."), ("SubSampleHeight", "number", "Height.")],
+  ["CanSetTemperature", "CanGetGain", "CanSetGain", "CanSetOffset", "CanSetUSBLimit", "CanSubSample", "CanShowLiveView", "HasBattery", "HasDewHeater", "HasShutter"],
+  'nina.log("Sensor", nina.camera.Temperature, "°C, cooler", nina.camera.CoolerPower, "%");\nif (nina.camera.CoolerPower > 90) nina.log("The cooler is near its limit");'),
+("mount", "Mount", [], [
+  ("Altitude", "number", "Degrees above the horizon."), ("Azimuth", "number", "Degrees."), ("Coordinates", "{ ra, dec }", "Where the mount points, J2000, in the form that [[nina.target]] takes."),
+  ("RightAscension", "number", "Hours, in the mount's own coordinate system. For J2000 use `Coordinates`."), ("Declination", "number", "Degrees, in the mount's own coordinate system."), ("EquatorialSystem", "text", 'That system: `"JNOW"`, `"J2000"`, `"J2050"` or `"B1950"`.'), ("HasUnknownEpoch", "true / false", "`true` if the mount does not tell its system."),
+  ("SideOfPier", "text", PIER), ("TimeToMeridianFlip", "number", "Hours."), ("SiderealTime", "number", "Hours."),
+  ("TrackingEnabled", "true / false", "Whether the mount tracks."), ("TrackingRate", "object", "`TrackingRate.TrackingMode` is " + MODES + ". `CustomRightAscensionRate` and `CustomDeclinationRate` belong to `\"Custom\"`."), ("TrackingModes", "list of text", "The modes that the mount offers."),
+  ("Slewing", "true / false", "Whether it is slewing."), ("AtPark", "true / false", "Whether it is parked."), ("AtHome", "true / false", "Whether it is at its home position."), ("IsPulseGuiding", "true / false", "Whether a guiding pulse is running."),
+  ("TargetCoordinates", "{ ra, dec }", "Where a slew is going, J2000. `null` if there is none."), ("TargetSideOfPier", "text", "The side of the pier for that. " + PIER),
+  ("SiteLatitude", "number", "Degrees."), ("SiteLongitude", "number", "Degrees."), ("SiteElevation", "number", "Meters."), ("UTCDate", "date", "The mount's clock."),
+  ("AlignmentMode", "text", '`"GermanPolar"`, `"Polar"` or `"AltAz"`.'), ("GuideRateRightAscensionArcsecPerSec", "number", "Arcseconds per second."), ("GuideRateDeclinationArcsecPerSec", "number", "Arcseconds per second."),
+  ("PrimaryAxisRates", "list", "Speeds for the first axis, each as `[lowest, highest]`."), ("SecondaryAxisRates", "list", "The same for the second axis.")],
+  ["CanFindHome", "CanPark", "CanSetPark", "CanPulseGuide", "CanSetTrackingEnabled", "CanSlew", "CanSlewAltAz", "CanSetPierSide", "CanMovePrimaryAxis", "CanMoveSecondaryAxis", "CanSetRightAscensionRate", "CanSetDeclinationRate"],
+  'if (nina.mount.AtPark) await nina.UnparkScope();\n// Take what the mount points at as the target\nawait nina.target("Here", nina.mount.Coordinates, async () => {\n  await nina.Center();\n});'),
+("focuser", "Focuser", [], [
+  ("Position", "number", "Steps."), ("Temperature", "number", "°C."), ("IsMoving", "true / false", "Whether it is moving."), ("IsSettling", "true / false", "Whether NINA waits for it to settle."), ("StepSize", "number", "Micrometers per step."),
+  ("TempComp", "true / false", "Whether the focuser's own temperature compensation is on."), ("TempCompAvailable", "true / false", "Whether it has one.")], [],
+  'const before = nina.focuser.Position;\nawait nina.RunAutofocus();\nnina.log("Moved by", nina.focuser.Position - before, "steps");'),
+("filterWheel", "Filter wheel", [], [
+  ("SelectedFilter", "object", "The filter that is in place, as `{ Name, Position, FocusOffset }`. `null` if it is not known."), ("IsMoving", "true / false", "Whether it is moving.")], [],
+  'nina.log("Filter:", nina.filterWheel.SelectedFilter.Name);'),
+("guider", "Guider", ["In `RMSError`, each of `Total`, `RA`, `Dec`, `PeakRA` and `PeakDec` has `Arcseconds` and `Pixel`."], [
+  ("RMSError", "object", "The guiding error that NINA shows. See below. All 0 while nothing has been measured."), ("PixelScale", "number", "Arcseconds per pixel of the guide camera.")],
+  ["CanClearCalibration", "CanGetLockPosition", "CanSetShiftRate"],
+  'if (nina.guider.RMSError.Total.Arcseconds > 1.5) nina.log("Poor guiding");'),
+("rotator", "Rotator", [], [
+  ("Position", "number", "Sky angle in degrees."), ("MechanicalPosition", "number", "Angle on the rotator itself in degrees."), ("Synced", "true / false", "Whether NINA knows the sky angle from a plate solve."), ("IsMoving", "true / false", "Whether it is turning."),
+  ("Reverse", "true / false", "Whether its direction is reversed."), ("StepSize", "number", "Smallest step in degrees.")], ["CanReverse"],
+  'nina.log("Rotator at", nina.rotator.MechanicalPosition);'),
+("dome", "Dome", [], [
+  ("ShutterStatus", "text", '`"ShutterOpen"`, `"ShutterClosed"`, `"ShutterOpening"`, `"ShutterClosing"`, `"ShutterError"` or `"ShutterNone"`.'), ("Azimuth", "number", "Degrees."), ("Altitude", "number", "Degrees."), ("Slewing", "true / false", "Whether it is turning."),
+  ("AtPark", "true / false", "Whether it is parked."), ("AtHome", "true / false", "Whether it is at its home position."), ("ApplicationFollowing", "true / false", "Whether NINA makes it follow the mount."), ("DriverFollowing", "true / false", "Whether its driver makes it follow the mount."), ("FollowingType", "text", "Which of the two, as NINA shows it.")],
+  ["CanFindHome", "CanPark", "CanSetPark", "CanSetAzimuth", "CanSetShutter", "CanSyncAzimuth", "DriverCanFollow"],
+  'if (nina.dome.ShutterStatus !== "ShutterOpen") await nina.OpenDomeShutter();'),
+("flatPanel", "Flat panel", [], [
+  ("CoverState", "text", '`"Open"`, `"Closed"`, `"NeitherOpenNorClosed"`, `"Unknown"`, `"Error"` or `"NotPresent"`.'), ("LightOn", "true / false", "Whether the light is on."), ("Brightness", "number", "In the panel's own units."), ("MinBrightness", "number", "Lowest."), ("MaxBrightness", "number", "Highest.")],
+  ["SupportsOnOff", "SupportsOpenClose"], 'if (nina.flatPanel.CoverState === "Closed") await nina.OpenCover();'),
+("safetyMonitor", "Safety monitor", [], [("IsSafe", "true / false", "What the monitor reports.")], [], 'nina.log(nina.safetyMonitor.IsSafe ? "Safe" : "Unsafe");'),
+("weather", "Weather", [], [
+  ("CloudCover", "number", "Percent."), ("Temperature", "number", "Air, in °C."), ("DewPoint", "number", "°C."), ("Humidity", "number", "Percent."), ("Pressure", "number", "hPa."), ("RainRate", "number", "Millimeters per hour."),
+  ("WindSpeed", "number", "Meters per second."), ("WindGust", "number", "Meters per second."), ("WindDirection", "number", "Degrees."), ("SkyTemperature", "number", "°C."), ("SkyQuality", "number", "Magnitudes per square arcsecond."), ("SkyBrightness", "number", "Lux."),
+  ("StarFWHM", "number", "Seeing in arcseconds."), ("AveragePeriod", "number", "Hours over which the readings are averaged.")], [],
+  'const spread = nina.weather.Temperature - nina.weather.DewPoint;\nif (spread < 2) nina.log("Dew is likely");'),
+("switches", "Switches", ["For one switch by its name, use [[nina.switchValue]]."], [
+  ("WritableSwitches", "list", "Those that can be set, each as `{ Name, Description, Id, Value, TargetValue, Minimum, Maximum, StepSize }`."), ("ReadonlySwitches", "list", "Those that can only be read, each as `{ Name, Description, Id, Value }`.")], [],
+  'for (const s of nina.switches.ReadonlySwitches) nina.log(s.Name, s.Value);'),
+]

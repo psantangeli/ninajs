@@ -13,5 +13,9 @@ for e in E:
         if w not in both: bad += 1; print("BAD text", e["name"], w)
 for f in F:
     if f[0] not in tx[dest[f[0].replace(".", "-")]]: bad += 1; print("BAD", f[0])
+for d, _, _, values, can, _ in LIVE:
+    n = dest["live-" + d]; near = "".join(tx[n:n + 4])
+    for w in [v[0] for v in values] + can:
+        if w not in near: bad += 1; print("BAD live", d, w)
 def count(o): return sum(count(x) if isinstance(x, list) else 1 for x in o)
 print(len(tx), "pages,", links, "links,", len(dest), "targets,", count(r.outline), "bookmarks,", bad, "bad"); sys.exit(bad > 0)

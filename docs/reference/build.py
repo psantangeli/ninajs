@@ -4,7 +4,7 @@ from entries import *
 out, work = sys.argv[1], sys.argv[2]
 labels = {e["name"]: e["label"] for e in json.load(open(sys.argv[3])) if e["label"]}
 ids = {e["name"]: e["name"] for e in E} | {f[0]: f[0].replace(".", "-") for f in F} | {t[0]: "type-" + t[0] for t in T}
-tnames = {"RaDec": "RA/Dec", "AltAz": "Alt/Az", "AltitudeData": "Altitude settings", "Comparison": "comparison", "Binning": "{ X, Y }", "TimeName": "time name"}
+tnames = {"RaDec": "RA/Dec", "AltAz": "Alt/Az", "AltitudeData": "Altitude settings", "Comparison": "comparison", "Binning": "{ X, Y }", "TimeName": "time name", "Image": "Image values"}
 esc = html.escape
 def rich(s):
     parts = re.split(r"(`[^`]+`)", s); r = ""
@@ -24,10 +24,10 @@ def code(s):
         t = esc(m[0], quote=False)
         r += f'<i class="c">{t}</i>' if m[1] else f'<i class="s">{t}</i>' if m[2] else f'<i class="k">{t}</i>' if m[3] and re.fullmatch(KW, m[3]) else f'<i class="n">{t}</i>' if m[4] else t
     return f"<pre>{r}</pre>"
-def table(ps, defaults=True):
+def table(ps, defaults=True, head="Parameter"):
     if not ps: return ""
     d = defaults and any(p[2] for p in ps)
-    r = '<table class="p"><thead><tr><th>Parameter</th><th>Type</th>' + ("<th>Default</th>" if d else "") + "<th>Meaning</th></tr></thead><tbody>"
+    r = '<table class="p"><thead><tr><th>' + head + '</th><th>Type</th>' + ("<th>Default</th>" if d else "") + "<th>Meaning</th></tr></thead><tbody>"
     for n, t, df, m in ps:
         dv = f"<code>{esc(df, quote=False)}</code>" if re.fullmatch(r'-?[\d.]+|true|false|"[^"]*"', df) else rich(df.replace(" x ", " × "))
         r += f"<tr><td><code class=pn>{esc(n)}</code></td><td>{rich('whole number' if t == 'int' else t)}</td>" + (f"<td>{dv}</td>" if d else "") + f"<td>{rich(m)}</td></tr>"
@@ -46,7 +46,7 @@ def shared(t):
     n, title, tx, ps, ns, ex = t; extra = ""
     if n == "Comparison": extra = '<table class="p"><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>' + "".join(f'<tr><td><code>"{a}"</code></td><td>{b}</td></tr>' for a, b in [("GREATER_THAN", "above"), ("GREATER_THAN_OR_EQUAL", "at or above"), ("LESS_THAN", "below"), ("LESS_THAN_OR_EQUAL", "at or below")]) + "</tbody></table>"
     if n == "TimeName": extra = '<table class="p"><thead><tr><th>Name</th><th>Meaning</th></tr></thead><tbody>' + "".join(f'<tr><td><code>"{a}"</code></td><td>{rich(b)}</td></tr>' for a, b in TIMES) + "</tbody></table>"
-    return f'<section class="e"><div class="keep"><h3 class="plain" id="{ids[n]}">{title}</h3><p class="lead">{rich(tx)}</p></div>{table(ps)}{extra}{notes(ns)}{code(ex) if ex else ""}</section>'
+    return f'<section class="e"><div class="keep"><h3 class="plain" id="{ids[n]}">{title}</h3><p class="lead">{rich(tx)}</p></div>{table(ps, head="Value" if n == "Image" else "Parameter")}{extra}{notes(ns)}{code(ex) if ex else ""}</section>'
 def groups(kind):
     g = collections.OrderedDict()
     for e in E:
@@ -69,9 +69,25 @@ def build(pages):
             subs.append((slug(cat), cat)); body.append(f'<h2 id="{slug(cat)}">{cat}</h2>' + "".join(entry(e) for e in es))
         if kind == INS:
             subs.append(("containers", "Instruction sets"))
-            body.append('<div class="whole"><h2 id="containers">Instruction sets</h2><p>NINA\'s instruction sets can be called by name, but a script cannot put anything into them. Use a function instead.</p><table class="p"><thead><tr><th>NINA\'s set</th><th>In a script</th></tr></thead><tbody>'
+            body.append('<div class="whole"><h2 id="containers">Instruction sets</h2><p>NINA\'s instruction sets can be called by name with a function that has their instructions, but the plugin\'s own functions do more. Use those instead.</p><table class="p"><thead><tr><th>NINA\'s set</th><th>In a script</th></tr></thead><tbody>'
               + "".join(f'<tr><td><code>{a}</code></td><td>{rich(f"[[{b}]]") if b else "Not useful in a script"}</td></tr>' for a, b in CONTAINERS) + "</tbody></table></div>")
         toc.append(toc_part(i, title, subs))
+    subs = [("live-use", "Reading them")]
+    body.append(f'''<h1 id="live">Live values</h1><h2 id="live-use">Reading them</h2><p>{rich("These objects tell what the equipment reports now, such as `nina.camera.Temperature`. They only read. To change something, use an instruction.")}</p>
+{code("""// Wait until the sensor is cold enough
+while (nina.camera.Temperature > -9.5) await nina.WaitForTimeSpan({ Time: 10 });""")}
+<ul><li>No {rich("`await`")}. A value is read anew each time you use it. NINA asks the devices every few seconds, so it can be a little old.</li>
+<li>{rich("If the device is not connected, reading is an error. Only `Connected` always works.")}</li>
+<li>{rich("A number that the device does not report is `NaN`. Every comparison with it is false. Test for it with `Number.isNaN(...)`. [[nina.log]] writes it as `null`.")}</li>
+<li>A name that does not exist is an error that lists the right ones.</li>
+<li>{rich("In a loop that waits for a value, wait a little in each pass, as above.")}</li>
+<li>{rich("For images, see [[nina.lastImage]] and [[nina.images]].")}</li></ul>
+<p>Every device has these values:</p>{table([(n, t, "", m) for n, t, m in COMMON], head="Value")}''')
+    for d, title, ns, values, can, ex in LIVE:
+        ids["nina." + d] = "live-" + d; subs.append(("live-" + d, f"<code>nina.{d}</code>"))
+        cans = f'<p>{"Also, as true or false, what it can do or has: "}{rich(", ".join(f"`{c}`" for c in can))}.</p>' if can else ""
+        body.append(f'<div class="{"whole" if len(values) < 12 else ""}"><h2 id="live-{d}">{title}: <code>nina.{d}</code></h2>{table([(n, t, "", m) for n, t, m in values], head="Value")}{notes(ns)}{cans}{code(ex)}</div>')
+    toc.append(toc_part("live", "Live values", subs))
     toc.append(toc_part("shared", "Shared values", [(ids[t[0]], t[1]) for t in T])); toc.append(toc_part("index", "Index", []))
     # Index: names, parameters, and the names shown in NINA's sequencer
     ix = collections.defaultdict(list)
@@ -82,6 +98,10 @@ def build(pages):
         if labels.get(e["name"], "").replace(" ", "").lower() not in ("", e["name"].lower()): ix[(labels[e["name"]], "l")].append((ids[e["name"]], e["name"]))
     for t in T:
         for p in t[3]: ix[(p[0], "p")].append((ids[t[0]], t[1]))
+    for d, _, _, values, can, _ in LIVE:
+        ix[("nina." + d, "c")].append(("live-" + d, None))
+        for v in values: ix[(v[0], "p")].append(("live-" + d, "nina." + d))
+    ix[("Connected", "p")].append(("live-use", "Live values"))
     for a in ("ErrorBehavior", "Attempts"): ix[(a, "p")].append(("everywhere", "every instruction"))
     for a, b in CONTAINERS: ix[(a, "c")].append(("containers", None))
     rows, letter = "", ""
@@ -113,7 +133,7 @@ nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 } catch (e) {
   nina.log("Going on without autofocus:", e.message);
 }""")}
-<p>Triggers are different. A trigger that fails is written to NINA's log, and the script goes on.</p>
+<p>Triggers are different. A trigger that fails is written to the log, and the script goes on.</p>
 <h2 id="everywhere">Settings that every instruction has</h2>
 <p>Triggers and conditions do not have these.</p>
 {table([("Attempts", "int", "1", "How often to try before giving up. A device that is not connected fails at once."), ("ErrorBehavior", "text", '"ContinueOnError"', "What else happens when the instruction fails. See below.")])}
@@ -125,7 +145,7 @@ nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 {code('await nina.Center({ Attempts: 3 });')}
 <p class="fine">Some elements accept a few more settings that NINA or the plugin manages: {rich("`Inherited`, `HasDsoParent`, `ExposureCount`, `CompletedIterations`, `Name`, `IsExpanded`")}. Leave them out.</p>
 <h2 id="js">What JavaScript can use</h2>
-<p>The whole JavaScript language, but not the extras of a browser or of Node: there is no {rich("`setTimeout`, `fetch` or `import`, and `console.log` in a script writes nowhere")}. Use {rich("[[WaitForTimeSpan]], [[nina.log]], [[ExternalScript]] and [[include]]")}.</p>'''
+<p>The whole JavaScript language, but not the extras of a browser or of Node: there is no {rich("`setTimeout`, `fetch` or `import`")}. {rich("`console.log` does the same as [[nina.log]].")} Use {rich("[[WaitForTimeSpan]], [[nina.log]], [[ExternalScript]] and [[include]]")}.</p>'''
     keys = [("Enter", "Runs the command. If it is not finished, for example after an open brace, Enter adds a line."), ("Shift+Enter", "Adds a line."), ("Tab", "Completes names, settings, file names in `include` and switch names."), ("Up, Down", "Bring back earlier commands. The last 200 are kept, also when NINA is closed."), ("Esc", "Clears the line."), ("Ctrl+L", "Clears the log.")]
     panel = f'''<h1 id="panel">The panel</h1><p>The JavaScript tab on NINA's Imaging page. This chapter covers what matters for writing scripts and commands.</p>
 <h2 id="prompt">The prompt</h2>
@@ -137,9 +157,9 @@ nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees:
 <table class="p whole"><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>{"".join(f"<tr><td>{a}</td><td>{rich(b)}</td></tr>" for a, b in keys)}</tbody></table>
 <ul><li>All commands share one session: variables, functions, included files and triggers stay until <b>Reset</b>. A script that you start has a session of its own and sees none of them.</li>
 <li>{rich("`$_` is the result of the last command.")}</li>
+<li>{rich("`nina.camera` alone shows all [[#live|live values]] of the camera. The other devices work the same way.")}</li>
 <li>{rich("`await` may be left out for the last instruction of a command. Between instructions in one command you still need it.")}</li>
 <li>{rich("`const` and `let` may declare the same name again. Names that an included file declared are the exception.")}</li>
-<li>{rich("`console.log` writes to the log here, like [[nina.log]].")}</li>
 <li>Triggers that you add act only while a command runs.</li>
 <li>{rich("[[nina.atEnd]] outside a block runs its function at Reset.")}</li>
 <li>A file that you change after including it needs Reset before it can be included again.</li>
@@ -157,12 +177,12 @@ nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees:
 <ul><li>With the cursor inside a target, the button updates that target and keeps its name. Anywhere else it adds a new one, {rich("`imagingTarget2` and so on")}.</li></ul>'''
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css")).read()
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NINA JavaScript reference</title><style>{css}</style></head><body>
-<header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, and the functions of the JavaScript plugin, with their parameters.</p>
-<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.8.2 &nbsp;·&nbsp; 29 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
+<header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, the functions of the JavaScript plugin and the live values of the equipment.</p>
+<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.10 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
 <div class="tl">Contents</div><nav>{"".join(toc)}</nav>
 {basics}{panel}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
 {"".join(body)}<h1 id="shared">Shared values</h1><p>Settings that several elements use.</p>{"".join(shared(t) for t in T)}
-<h1 id="index">Index</h1><p>Bold entries are elements and functions. Plain names in code type are parameters. The rest are the names that NINA's sequencer shows.</p><div class="index">{rows}</div></body></html>'''
+<h1 id="index">Index</h1><p>Bold entries are elements and functions. Plain names in code type are parameters and live values. The rest are the names that NINA's sequencer shows.</p><div class="index">{rows}</div></body></html>'''
 
 FOOT = '<div style="width:100%;font:7.5px Inter,sans-serif;color:#667;padding:0 0.75in;display:flex;justify-content:space-between"><span>NINA JavaScript reference</span><span class="pageNumber"></span></div>'
 def chrome(src, pdf):
