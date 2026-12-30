@@ -31,6 +31,11 @@ def same(who, real, mine):
 if {d[0] for d in LIVE} != {s[9:] for s in shapes if s.startswith("NinaLive_")}: err("devices")
 for d, _, _, values, can, _ in LIVE: same(d, shapes["NinaLive_" + d], COMMON + values + [(c, "true / false", "") for c in can])
 same("image", shapes["NinaImage"], [(n, t, x) for n, t, _, x in next(t for t in T if t[0] == "Image")[3]])
+# Files and paths against the names that the plugin exports
+mods = {m[1]: set(re.findall(r'"(\w+)"', m[2])) for m in re.finditer(r'\("([\w/]+)", \[(.*?)\]\)', open(sys.argv[5]).read())}
+names = {f[0] for f in FILES}
+if mods["fs"] != {"promises"} | {n + "Sync" for n in names - {"access"}} or mods["fs/promises"] != names - {"exists"}: err("fs", mods["fs"], mods["fs/promises"])
+if mods["path"] != {p[0] for p in PATHS}: err("path", mods["path"])
 seen = {e["name"] for e in E} | {c for c, _ in CONTAINERS}
 if seen != set(decl): err("elements", seen ^ set(decl))
 if len(E) + len(CONTAINERS) != len(seen): err("twice")
@@ -47,5 +52,5 @@ for e in E:
         s = start.get(e["name"], {}).get(n)
         if s is not None and d != "from profile" and d.strip('"') != {"": "none", "False": "false", "True": "true"}.get(s, s): err(e["name"], n, "starts as", s, "not", d)
 json.dump({"live": {d[0]: shapes["NinaLive_" + d[0]] for d in LIVE}, "decl": {n: {"kind": k, "props": {a: b for a, b in p.items() if "(private)" not in a}} for n, (k, p) in decl.items()},
-  "examples": [(e["name"], e["ex"]) for e in E if e["ex"]] + [(f[0], f[5]) for f in F] + [(t[0], t[5]) for t in T if t[5]] + [(d[0], d[5]) for d in LIVE] + [("framed", FRAMED), ("mosaic", MOSAIC)]}, open(sys.argv[4], "w"))
+  "examples": [(e["name"], e["ex"]) for e in E if e["ex"]] + [(f[0], f[5]) for f in F] + [(t[0], t[5]) for t in T if t[5]] + [(d[0], d[5]) for d in LIVE] + [*ACCESS_EX.items()] + [("path " + n, f"const path = require('path'); const got = {e}; if (String(got) !== {json.dumps(g)}) throw Error(got)") for n, e, g in PATHS if n != "resolve"] + [("framed", FRAMED), ("mosaic", MOSAIC)]}, open(sys.argv[4], "w"))
 print(len(E), "elements and", len(CONTAINERS), "containers,", sum(len(e["params"]) for e in E), "settings,", sum(len(d[3]) + len(d[4]) + len(COMMON) for d in LIVE), "live values;", bad, "bad"); sys.exit(bad > 0)

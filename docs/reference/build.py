@@ -7,6 +7,7 @@ ids = {e["name"]: e["name"] for e in E} | {f[0]: f[0].replace(".", "-") for f in
 tnames = {"RaDec": "RA/Dec", "AltAz": "Alt/Az", "AltitudeData": "Altitude settings", "Comparison": "comparison", "Binning": "{ X, Y }", "TimeName": "time name", "Image": "Image values"}
 esc = html.escape
 def rich(s):
+    s = re.sub(r"\[\[#([\w-]+)\|`(.+?)`\]\]", "\x01\\1|\\2\x02", s)
     parts = re.split(r"(`[^`]+`)", s); r = ""
     for p in parts:
         if p.startswith("`") and len(p) > 1: r += f"<code>{esc(p[1:-1], quote=False)}</code>"; continue
@@ -16,8 +17,8 @@ def rich(s):
         def link(m):
             k = m[1]; return f'<a href="#{ids[k]}">{tnames[k]}</a>' if k in tnames else f'<a href="#{ids[k]}"><code>{k}</code></a>'
         r += re.sub(r"\[\[(.+?)\]\]", link, p)
-    return r
-KW = r"\b(await|async|const|let|for|of|if|else|return|true|false|new|while|try|catch)\b"
+    return re.sub("\x01(.+?)\\|(.+?)\x02", r'<a href="#\1"><code>\2</code></a>', r)
+KW = r"\b(throw|await|async|const|let|for|of|if|else|return|true|false|new|while|try|catch)\b"
 def code(s):
     r = ""
     for m in re.finditer(r"(//[^\n]*)|(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`[^`]*`)|([A-Za-z_][\w.]*)|(\d[\d.]*)|(.|\n)", s):
@@ -54,6 +55,33 @@ def groups(kind):
     return g
 slug = lambda s: "g-" + re.sub(r"\W+", "-", s.lower())
 
+def rows2(h1, h2, rs): return f'<table class="p"><thead><tr><th>{h1}</th><th>{h2}</th></tr></thead><tbody>' + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rs) + "</tbody></table>"
+def access():
+    c = lambda t: f"<code>{esc(t, quote=False)}</code>"
+    fsrows = "".join(f"<tr><td><code class=pn>{n}</code></td><td>{c(a)}</td><td>{g}</td><td>{rich(m)}</td></tr>" for n, a, g, m in FILES)
+    return f'''<h1 id="access">Files and network</h1><h2 id="options">The plugin's options</h2>
+<p>They are on NINA's Plugins page, under <b>JavaScript (proof)</b>. NINA keeps them with the active profile, so another profile can have other options.</p>
+{rows2("Option", "Meaning", [("Folders for scripts that others include", rich("Where [[include]] looks after the script's own folder. One folder, or several with semicolons between them, as in PATH: `D:\\Scripts;D:\\Shared`. The first folder that has the file wins. The default is `Documents\\N.I.N.A\\JavaScript`.")), ("Let scripts use the network (fetch)", rich("Off at first. Without it, `fetch` is an error.")), ("Let scripts read and write files (fs)", rich("Off at first. Without it, `fs` is an error."))])}
+<ul><li><b>File access reaches every file that you can open yourself.</b> Turn these on only for scripts that you trust.</li><li>A change counts at once, also for a script that is running.</li></ul>
+<h2 id="network">Network: <code>fetch</code></h2><p>Asks a web address and gives its answer, as in a browser.</p><pre class="sig">await fetch("https://...", {{ ... }})</pre>
+{table(FETCH)}<p>The answer has:</p>{table([(n, t, "", m) for n, t, m in ANSWER], head="Value")}
+<ul><li>{rich("An error status such as 404 is not an error in the script. Test `ok`. No connection, or no answer in time, is an error.")}</li>
+<li>{rich("Stop ends a `fetch`, and so does the end of its block.")}</li><li>Cookies and streaming do not exist here.</li></ul>
+{code(ACCESS_EX["fetch"])}{code(ACCESS_EX["post"])}
+<h2 id="files">Files: <code>fs</code></h2><p>{rich("Node's file functions. Load them at the top of the script, in one of two ways:")}</p>
+{code('''const fs = require("fs");
+import fs from "fs"; // Not at the prompt or in an included file''')}
+<p>{rich("Each function has two forms. `fs.readFileSync(...)` answers at once. `await fs.promises.readFile(...)` lets the rest of the script go on, which only matters for large files or beside [[nina.parallel]].")}</p>
+<table class="p"><thead><tr><th>Function</th><th>Parameters</th><th>Gives</th><th>Meaning</th></tr></thead><tbody>{fsrows}</tbody></table>
+<ul><li>{rich("A path that is not complete, such as `hfr.csv`, starts at the main script's folder. In a script's text, write `D:/Astro/hfr.csv` or `D:\\\\Astro\\\\hfr.csv`.")}</li>
+<li>{rich('`writeFile` and `appendFile` also take `{ flag: "wx" }`, which fails if the file exists.')}</li>
+<li>{rich('Text can also be `"utf16le"`, `"latin1"`, `"base64"` or `"hex"` in place of `"utf8"`.')}</li>
+<li>Node's forms with a callback do not exist here, and a folder with something in it cannot be deleted.</li></ul>
+{code(ACCESS_EX["fs"])}{code(ACCESS_EX["json"])}
+<p>{rich("An error has Node's code in `e.code`:")}</p>{rows2("Code", "Meaning", [(c(a), b) for a, b in CODES])}{code(ACCESS_EX["codes"])}
+<div class="whole"><h2 id="paths">Paths: <code>path</code></h2><p>{rich('Takes paths apart and puts them together: `const path = require("path");`. It works without file access.')}</p>
+<table class="p"><thead><tr><th>Function</th><th>Example</th><th>Gives</th></tr></thead><tbody>{"".join(f"<tr><td><code class=pn>{n}</code></td><td>{c(e)}</td><td>{g if ' ' in g else c(g)}</td></tr>" for n, e, g in PATHS)}</tbody></table></div>'''
+
 def build(pages):
     pg = lambda i: f'<span class="pg">{pages.get(i, "")}</span>'
     def toc_part(i, title, subs):
@@ -88,6 +116,7 @@ while (nina.camera.Temperature > -9.5) await nina.WaitForTimeSpan({ Time: 10 });
         cans = f'<p>{"Also, as true or false, what it can do or has: "}{rich(", ".join(f"`{c}`" for c in can))}.</p>' if can else ""
         body.append(f'<div class="{"whole" if len(values) < 12 else ""}"><h2 id="live-{d}">{title}: <code>nina.{d}</code></h2>{table([(n, t, "", m) for n, t, m in values], head="Value")}{notes(ns)}{cans}{code(ex)}</div>')
     toc.append(toc_part("live", "Live values", subs))
+    body.append(access()); toc.append(toc_part("access", "Files and network", [("options", "The plugin's options"), ("network", "Network: <code>fetch</code>"), ("files", "Files: <code>fs</code>"), ("paths", "Paths: <code>path</code>")]))
     toc.append(toc_part("shared", "Shared values", [(ids[t[0]], t[1]) for t in T])); toc.append(toc_part("index", "Index", []))
     # Index: names, parameters, and the names shown in NINA's sequencer
     ix = collections.defaultdict(list)
@@ -101,6 +130,9 @@ while (nina.camera.Temperature > -9.5) await nina.WaitForTimeSpan({ Time: 10 });
     for d, _, _, values, can, _ in LIVE:
         ix[("nina." + d, "c")].append(("live-" + d, None))
         for v in values: ix[(v[0], "p")].append(("live-" + d, "nina." + d))
+    for a, b in [("fetch", "network"), ("AbortSignal.timeout", "network"), ("URLSearchParams", "network"), ("require", "files"), ("import", "files"), ("fs", "files"), ("path", "paths")]: ix[(a, "c")].append((b, None))
+    for f, *_ in FILES: ix[(f, "p")].append(("files", "fs"))
+    for f, *_ in PATHS: ix[(f, "p")].append(("paths", "path"))
     ix[("Connected", "p")].append(("live-use", "Live values"))
     for a in ("ErrorBehavior", "Attempts"): ix[(a, "p")].append(("everywhere", "every instruction"))
     for a, b in CONTAINERS: ix[(a, "c")].append(("containers", None))
@@ -145,7 +177,11 @@ nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 {code('await nina.Center({ Attempts: 3 });')}
 <p class="fine">Some elements accept a few more settings that NINA or the plugin manages: {rich("`Inherited`, `HasDsoParent`, `ExposureCount`, `CompletedIterations`, `Name`, `IsExpanded`")}. Leave them out.</p>
 <h2 id="js">What JavaScript can use</h2>
-<p>The whole JavaScript language, but not the extras of a browser or of Node: there is no {rich("`setTimeout`, `fetch` or `import`")}. {rich("`console.log` does the same as [[nina.log]].")} Use {rich("[[WaitForTimeSpan]], [[nina.log]], [[ExternalScript]] and [[include]]")}.</p>'''
+<p>The whole JavaScript language, and a few things from browsers and Node:</p>
+<ul><li>{rich("`console.log` does the same as [[nina.log]].")}</li>
+<li>{rich("[[#network|`fetch`]] reaches the network, and [[#files|`fs`]] reads and writes files. Both work only after you turn them on in [[#options|the plugin's options]].")}</li>
+<li>{rich("`require` and `import` load `fs`, `fs/promises` and `path`, nothing else. For your own files, use [[include]].")}</li>
+<li>{rich("There is no `setTimeout`. Use [[WaitForTimeSpan]].")}</li></ul>'''
     keys = [("Enter", "Runs the command. If it is not finished, for example after an open brace, Enter adds a line."), ("Shift+Enter", "Adds a line."), ("Tab", "Completes names, settings, file names in `include` and switch names."), ("Up, Down", "Bring back earlier commands. The last 200 are kept, also when NINA is closed."), ("Esc", "Clears the line."), ("Ctrl+L", "Clears the log.")]
     panel = f'''<h1 id="panel">The panel</h1><p>The JavaScript tab on NINA's Imaging page. This chapter covers what matters for writing scripts and commands.</p>
 <h2 id="prompt">The prompt</h2>
@@ -177,8 +213,8 @@ nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees:
 <ul><li>With the cursor inside a target, the button updates that target and keeps its name. Anywhere else it adds a new one, {rich("`imagingTarget2` and so on")}.</li></ul>'''
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css")).read()
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NINA JavaScript reference</title><style>{css}</style></head><body>
-<header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, the functions of the JavaScript plugin and the live values of the equipment.</p>
-<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.10 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
+<header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, the functions of the JavaScript plugin, the live values of the equipment, and access to files and the network.</p>
+<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
 <div class="tl">Contents</div><nav>{"".join(toc)}</nav>
 {basics}{panel}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
 {"".join(body)}<h1 id="shared">Shared values</h1><p>Settings that several elements use.</p>{"".join(shared(t) for t in T)}

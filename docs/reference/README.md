@@ -1,5 +1,5 @@
 Rebuild (needs python3 with pypdf, node, google-chrome):
-  python3 check.py nina-3.2-settings.txt plugin-0.8.2-parts.txt plugin-0.10-live.d.ts /tmp/ex.json     entries against NINA's released settings and the plugin's additions
+  python3 check.py nina-3.2-settings.txt plugin-0.8.2-parts.txt plugin-0.10-live.d.ts /tmp/ex.json ../../plugin/Access.cs     entries against NINA's released settings and the plugin's additions
   node check.mjs /tmp/ex.json ../../plugin/prelude.js     runs the examples
   python3 build.py ../nina-javascript-reference.pdf /tmp sequencer-names.json
   python3 check_pdf.py ../nina-javascript-reference.pdf     links, targets, text

@@ -318,7 +318,7 @@ F = [
 ("nina.when", "nina.when.Name({ settings })", "Asks a condition once, now, and gives `true` or `false`.", [], ["No `await`.", "Works with every condition except [[LoopCondition]] and [[TimeSpanCondition]]."],
   'if (!nina.when.AltitudeCondition({ Data: { Offset: 30 } })) nina.log("The target is too low");'),
 ("include", 'include("name")', "Runs another script file here. Its top-level functions, constants and classes can then be used.", [("name", "text", "", "File name. `.js` may be left out.")],
-  ["Looks in the including file's folder, then the main script's folder, then `Documents\\N.I.N.A\\JavaScript`.", "Each file runs only once per run.", "An included file cannot use `await` outside an async function."],
+  ["Looks in the including file's folder, then the main script's folder, then the folders in [[#options|the plugin's options]].", "Each file runs only once per run.", "An included file cannot use `await` outside an async function."],
   'include("camera-tools");'),
 ("nina.template", 'await nina.template("name")', "Runs a template saved on NINA's sequencer page, or a whole sequence file, as one instruction.", [("name", "text", "", "The template's name, or the full path of a sequence file. Capital letters do not matter.")],
   ["If two folders have a template with that name, put the folder in front: `\"Galaxies/LRGB\"`.", "Inside [[nina.target]], a template whose target is empty gets that target.", "A sequence file runs its start, target and end areas one after the other, under its own triggers.", "Fails if the template uses elements that this NINA does not have."],
@@ -451,3 +451,62 @@ LIVE = [
   ("WritableSwitches", "list", "Those that can be set, each as `{ Name, Description, Id, Value, TargetValue, Minimum, Maximum, StepSize }`."), ("ReadonlySwitches", "list", "Those that can only be read, each as `{ Name, Description, Id, Value }`.")], [],
   'for (const s of nina.switches.ReadonlySwitches) nina.log(s.Name, s.Value);'),
 ]
+
+# Files and network: name, arguments, what it gives, what it does. check.py compares the names with Access.Modules
+FILES = [
+("readFile", 'path, "utf8"', "text", "Reads a text file. Without `\"utf8\"` it gives the bytes, as a `Buffer`."),
+("writeFile", "path, data", "", "Writes a file and replaces what was in it. `data` is text or bytes. For an object, use `JSON.stringify`."),
+("appendFile", "path, data", "", "Adds to the end of a file. Makes the file if there is none."),
+("exists", "path", "true / false", "Whether the file or folder exists. Only as `existsSync`."),
+("access", "path", "", "Fails if the file or folder does not exist. Only in `fs.promises`."),
+("stat", "path", "object", "`size` in bytes, `mtime` and `birthtime` as dates, `isFile()` and `isDirectory()`."),
+("readdir", "path", "list of text", "Names in a folder, sorted. `{ recursive: true }` adds what is in its folders. `{ withFileTypes: true }` gives objects with `name`, `isFile()` and `isDirectory()`."),
+("mkdir", "path", "", "Makes a folder. `{ recursive: true }` also makes the folders above it, and is no error if it exists."),
+("copyFile", "from, to", "", "Copies one file. Replaces the file at `to`."),
+("rename", "from, to", "", "Renames or moves a file or folder. Replaces a file at `to`."),
+("unlink", "path", "", "Deletes one file, for good."),
+("rmdir", "path", "", "Deletes one empty folder."),
+]
+CODES = [("ENOENT", "The file or folder does not exist."), ("EEXIST", "It exists already."), ("EPERM", "Windows does not allow it."), ("EBUSY", "Another program is using the file."), ("EISDIR", "It is a folder, not a file."), ("ENOTDIR", "It is a file, not a folder."), ("ENOTEMPTY", "The folder is not empty."), ("ENOSPC", "The disk is full.")]
+PATHS = [
+("join", 'path.join("logs", "m31.csv")', "logs\\m31.csv"),
+("resolve", 'path.resolve("m31.csv")', "The whole path, from the main script's folder"),
+("normalize", 'path.normalize("D:/a/../b")', "D:\\b"),
+("basename", 'path.basename("D:/x/m31.fits", ".fits")', "m31"),
+("dirname", 'path.dirname("D:/x/m31.fits")', "D:/x"),
+("extname", 'path.extname("m31.fits")', ".fits"),
+("isAbsolute", 'path.isAbsolute("m31.fits")', "false"),
+("sep", "path.sep", "\\"),
+]
+FETCH = [("method", "text", '"GET"', "Such as `\"POST\"`."), ("headers", "object", "none", "Names and values, such as `{ Authorization: \"...\" }`."),
+ ("body", "text, bytes", "none", "What to send. Not with GET. For an object, use `JSON.stringify`. For a form, use `new URLSearchParams({ ... })`."),
+ ("signal", "object", "5 minutes", "A time limit in milliseconds: `AbortSignal.timeout(10000)`.")]
+ANSWER = [("ok", "true / false", "Whether the status is 200 to 299."), ("status, statusText", "number, text", "Such as `404` and `\"Not Found\"`."), ("url", "text", "The address that answered, after any redirects."), ("headers", "object", "Read one with `answer.headers.get(\"content-type\")`."),
+ ("await text()", "text", "The content."), ("await json()", "object", "The content, read as JSON."), ("await bytes()", "bytes", "The content as a `Uint8Array`. `arrayBuffer()` works too.")]
+ACCESS_EX = {
+"fetch": '''const answer = await fetch("https://example.com/sky.json", { signal: AbortSignal.timeout(10000) });
+if (!answer.ok) throw new Error("The server answered " + answer.status);
+const sky = await answer.json();
+nina.log("Clouds:", sky.clouds);''',
+"post": '''await fetch("https://example.com/notify", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ text: "M 31 is done" })
+});''',
+"fs": '''const fs = require("fs");
+await nina.TakeExposure({ ExposureTime: 60 });
+const image = await nina.lastImage();
+fs.appendFileSync("hfr.csv", `${new Date().toISOString()},${image.HFR},${image.Stars}\\n`);''',
+"json": '''// Remember something for the next run
+const fs = require("fs");
+let done = [];
+if (fs.existsSync("done.json")) done = JSON.parse(fs.readFileSync("done.json", "utf8"));
+done.push("M 31");
+fs.writeFileSync("done.json", JSON.stringify(done));''',
+"codes": '''const fs = require("fs");
+try {
+  fs.unlinkSync("old.csv");
+} catch (e) {
+  if (e.code !== "ENOENT") throw e; // It is fine if it is gone
+}''',
+}

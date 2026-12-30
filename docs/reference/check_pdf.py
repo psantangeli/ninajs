@@ -17,5 +17,8 @@ for d, _, _, values, can, _ in LIVE:
     n = dest["live-" + d]; near = "".join(tx[n:n + 4])
     for w in [v[0] for v in values] + can:
         if w not in near: bad += 1; print("BAD live", d, w)
+for d, ws in [("network", [f[0] for f in FETCH]), ("files", [f[0] for f in FILES] + [c[0] for c in CODES]), ("paths", [p[0] for p in PATHS])]:
+    for w in ws:
+        if w not in "".join(tx[dest[d]:dest[d] + 4]): bad += 1; print("BAD access", d, w)
 def count(o): return sum(count(x) if isinstance(x, list) else 1 for x in o)
 print(len(tx), "pages,", links, "links,", len(dest), "targets,", count(r.outline), "bookmarks,", bad, "bad"); sys.exit(bad > 0)

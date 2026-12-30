@@ -23,6 +23,11 @@ for (const [name, code] of examples) {
     LiveNames: () => JSON.stringify(Object.fromEntries(Object.entries(live).map(([d, v]) => [d, Object.keys(v)]))), SwitchValue: () => "0", Images: () => `[${image}]`, LastImage: async () => image,
     Read: (d, n) => { const t = live[d][n]; reads++; return JSON.stringify(special[n] ?? (t === "number" ? 95 : t === "boolean" ? true : t.endsWith("[]") ? [] : t.startsWith('"') ? JSON.parse(t.split(" | ")[0]) : "x")); },
     Template: async () => "FINISHED", Templates: () => '["LRGB"]', SavedTarget: () => target, Targets: () => `[${target}]`, Planetarium: async () => target };
+  // Files in memory and one web answer
+  const disk = new Map([["old.csv", ""]]), body = t => { const b = Buffer.from(t); return { Length: b.length, Fill: a => a.set(b), Text: e => b.toString(e) }; }, gone = p => { if (!disk.has(p)) throw Error("ENOENT: no such file or directory, '" + p + "'"); return p; };
+  Object.assign(host, { Allow() {}, Full: p => p, FileRead: p => body(disk.get(gone(p))), FileWrite: (p, d, e, f) => { disk.set(p, (f === "a" ? disk.get(p) ?? "" : "") + d); return "null"; },
+    FileDo: (w, p) => { if (w === "exists") return String(disk.has(p)); if (w !== "unlink") throw Error(w); disk.delete(gone(p)); return "null"; },
+    Fetch: async (c, u, m, h, b) => { if ((b != null) !== (m === "POST")) throw Error("body"); return { Status: 200, StatusText: "OK", Url: u, Headers: "[]", Body: body('{"clouds":5}') }; } });
   const ctx = vm.createContext({});
   try { const hooks = vm.runInContext(prelude, ctx)(host); await vm.runInContext(`(async () => {${code}\n})()`, ctx); if (code.includes("nina.atEnd(")) await hooks.runAtEnd(0, 0, 0); }
   catch (e) { bad++; console.log("BAD", name, e.message); }
