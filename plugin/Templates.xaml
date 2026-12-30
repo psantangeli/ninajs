@@ -9,8 +9,8 @@
                 <StackPanel Orientation="Vertical" Margin="5,0,0,0">
                     <StackPanel Orientation="Horizontal">
                         <TextBox MinWidth="300" VerticalAlignment="Center" Text="{Binding ScriptFile}" />
-                        <Button Margin="5,0,0,0" Padding="8,2" Command="{Binding BrowseCommand}">
-                            <TextBlock Text="Browse" Foreground="{StaticResource ButtonForegroundBrush}" />
+                        <Button Margin="5,0,0,0" Command="{Binding BrowseCommand}">
+                            <TextBlock Margin="8,2" Text="Browse" Foreground="{StaticResource ButtonForegroundBrush}" />
                         </Button>
                     </StackPanel>
                     <TextBlock Margin="0,4,0,0" Text="{Binding CurrentStep}" />
@@ -26,20 +26,32 @@
         </mini:MiniSequenceItem>
     </DataTemplate>
     <!-- NINA finds the options by the plugin's name -->
+    <!-- NINA's switch shows no text of its own and its button no padding, so labels stand beside the one and margins inside the other -->
     <DataTemplate x:Key="JavaScript (proof)_Options">
-        <StackPanel DataContext="{Binding Options}" MaxWidth="760" HorizontalAlignment="Left">
-            <TextBlock Text="Folders for scripts that others include" />
-            <DockPanel Margin="0,4,0,0">
-                <Button DockPanel.Dock="Right" Margin="5,0,0,0" Padding="8,2" Command="{Binding DefaultCommand}"><TextBlock Text="Default" Foreground="{StaticResource ButtonForegroundBrush}" /></Button>
-                <Button DockPanel.Dock="Right" Margin="5,0,0,0" Padding="8,2" Command="{Binding AddCommand}"><TextBlock Text="Add a folder" Foreground="{StaticResource ButtonForegroundBrush}" /></Button>
-                <TextBox MinWidth="380" VerticalAlignment="Center" Text="{Binding ScriptFolders}" />
-            </DockPanel>
-            <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Foreground="OrangeRed" />
-            <TextBlock Margin="0,2,0,0" Opacity="0.7" TextWrapping="Wrap" Text="include() looks beside the script first, then in these folders from left to right. Put a semicolon between two folders, as in PATH." />
-            <CheckBox Margin="0,16,0,0" IsChecked="{Binding AllowNetwork}"><TextBlock Text="Let scripts use the network (fetch)" Foreground="{StaticResource PrimaryBrush}" /></CheckBox>
-            <CheckBox Margin="0,10,0,0" IsChecked="{Binding AllowFiles}"><TextBlock Text="Let scripts read and write files (fs)" Foreground="{StaticResource PrimaryBrush}" /></CheckBox>
-            <TextBlock Margin="0,8,0,0" Opacity="0.7" TextWrapping="Wrap" Text="Off unless you turn them on. File access reaches every file that you can open yourself, so only turn these on for scripts that you trust. NINA keeps these options with the active profile." />
-        </StackPanel>
+        <Grid DataContext="{Binding Options}" MaxWidth="760" HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <TextBlock VerticalAlignment="Center" Text="Script folders" />
+            <Grid Grid.Column="1" Margin="20,0,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBox MinWidth="300" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding ScriptFolders}" />
+                <Button Grid.Column="1" Margin="5,0,0,0" VerticalAlignment="Stretch" Command="{Binding AddCommand}" ToolTip="Adds a folder at the end">
+                    <TextBlock Margin="12,4" VerticalAlignment="Center" FontSize="{Binding (TextElement.FontSize), RelativeSource={RelativeSource AncestorType=Grid, AncestorLevel=2}}" Text="Add a folder" Foreground="{StaticResource ButtonForegroundBrush}" />
+                </Button>
+                <Button Grid.Column="2" Margin="5,0,0,0" VerticalAlignment="Stretch" Command="{Binding DefaultCommand}" ToolTip="Goes back to the default folder">
+                    <TextBlock Margin="12,4" VerticalAlignment="Center" FontSize="{Binding (TextElement.FontSize), RelativeSource={RelativeSource AncestorType=Grid, AncestorLevel=2}}" Text="Default" Foreground="{StaticResource ButtonForegroundBrush}" />
+                </Button>
+            </Grid>
+            <TextBlock Grid.Row="1" Grid.Column="1" Margin="20,4,0,0" TextWrapping="Wrap" Foreground="OrangeRed" Text="{Binding Note}">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+            <TextBlock Grid.Row="2" Grid.Column="1" Margin="20,4,0,0" Opacity="0.7" TextWrapping="Wrap" Text="include() looks beside the script first, then in these folders from left to right. Put a semicolon between two folders, as in PATH." />
+            <TextBlock Grid.Row="3" Margin="0,16,0,0" VerticalAlignment="Center" Text="Network access (fetch)" />
+            <CheckBox Grid.Row="3" Grid.Column="1" Margin="20,16,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsChecked="{Binding AllowNetwork}" />
+            <TextBlock Grid.Row="4" Margin="0,8,0,0" VerticalAlignment="Center" Text="File access (fs)" />
+            <CheckBox Grid.Row="4" Grid.Column="1" Margin="20,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsChecked="{Binding AllowFiles}" />
+            <TextBlock Grid.Row="5" Grid.Column="1" Margin="20,8,0,0" Opacity="0.7" TextWrapping="Wrap" Text="File access reaches every file that you can open yourself, so only turn these on for scripts that you trust. NINA keeps these options with the active profile." />
+        </Grid>
     </DataTemplate>
     <!-- NINA finds a panel's view by this name -->
     <DataTemplate x:Key="NinaJs.ScriptPanelVM_Dockable"><local:ScriptPanel /></DataTemplate>
