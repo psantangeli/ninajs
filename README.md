@@ -115,8 +115,20 @@ The editor marks a missing `await`, also before your own `async` functions, thos
 ## Good to know
 
 - Triggers such as meridian flips and autofocus run only if the script adds them, with `nina.triggers`. They do not run while the script is paused.
-- A script that was stopped starts again from the top. It does not continue where it was.
+- To look into something in the middle of a night, use **Pause** and then **Resume**, not Stop. See [below](#pause-or-stop).
 - Scripts reach the network and files only after you allow it in the options.
+
+## Pause or stop
+
+**Pause** holds the script, and **Resume** carries on from the same place. The Start button turns into Resume while a script runs.
+
+- The instruction that is running finishes first, so a 300 second exposure runs to its end. `nina.TakeManyExposures` is one instruction and takes all its frames. A `for` loop with `nina.TakeExposure` pauses after the current frame.
+- Triggers do not run while the script is paused, **not even a meridian flip**. They are checked again when you press Resume. If the mount is tracking, do not stay paused close to the meridian.
+- NINA keeps the camera reserved for the script, so you cannot take a snapshot during a pause. The prompt is not free either.
+
+**Step** runs one instruction and pauses again. **Skip** ends the current instruction and goes on with the next.
+
+**Stop** ends the script, and what you gave to `nina.atEnd` still runs. A stopped script cannot be resumed: Start runs it again from the top.
 
 ## State
 
