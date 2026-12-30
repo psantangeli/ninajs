@@ -54,6 +54,58 @@ inc = await marks(); is("blocks are known and checked", inc.length === 4 && inc.
 await page.screenshot({ path: process.argv[3] + "/editor-blocks.png" });
 await send({ type: "text", fresh: true, text: "await nina." }); await end(); await page.keyboard.type("tar"); l = await list("target"); is("completion of blocks", l.includes("target"), l.join()); await page.keyboard.press("Escape");
 for (const f of ["night-demo.js", "blocks-test.js"]) { const p = new URL("../stage/" + f, import.meta.url); if (!existsSync(p)) continue; await send({ type: "text", fresh: true, text: readFileSync(p, "utf8") }); await wait(2000); inc = await marks(); is(f + " has no mistakes", inc.length === 0, inc.join("\n")); }
+// Calls that the script does not wait for
+const warns = () => page.evaluate(() => monacoForTests.monaco.editor.getModelMarkers({ owner: "await" }).map(m => `${m.startLineNumber}:${m.startColumn}-${m.endColumn} ${m.message}`));
+const check = async (what, text, want) => { await send({ type: "text", fresh: true, text }); await wait(1800); const w = await warns(), got = w.map(x => x.split(" ")[0].split(":")[0]).join(); is(what, got === want, got + "\n" + w.join("\n")); return w; };
+await send({ type: "includes", files: [{ path: "C:\\lib\\mine.js", text: "async function flats(p) { await nina.UnparkScope(); }\nfunction plain() {}\nconst later = () => nina.UnparkScope();\n" }], missing: {}, available: [] });
+let w = await check("calls without await are marked", `nina.UnparkScope();
+flats({});
+later();
+const go = 1; nina.from("NinaJsNeighbor").NeighborNote({ Seconds: 1 });
+for (let i = 0; i < 3; i++) nina.TakeExposure({ ExposureTime: i });
+go && nina.UnparkScope();
+nina.block(async () => { nina.UnparkScope(); });
+function f() { nina.UnparkScope(); }
+if (nina.lastImage()) nina.log("x");
+while (!flats(1)) {}
+fetch("x").then(r => r.ok);
+[1, 2].forEach(async t => { await flats(t); });
+[1, 2].forEach(t => { flats(t); });
+[1, 2].forEach(t => flats(t));
+`, "1,2,3,4,5,6,7,7,8,9,10,11,12,13,14"); console.log("   " + w.join("\n   "));
+await check("calls that are fine are not", `await nina.UnparkScope();
+// nina.UnparkScope();
+const s = \`
+nina.UnparkScope();\`;
+await nina.parallel(
+  () => nina.UnparkScope(),
+  () => flats(1),
+  async () => { await later(); },
+);
+const p = nina.UnparkScope(); let q; q = flats(2);
+await p; await q;
+const jobs = [flats(1), flats(2)]; jobs.push(flats(3));
+await Promise.all(jobs); await Promise.all([1, 2].map(t => flats(t)));
+await Promise.all([
+  nina.UnparkScope(),
+]);
+const shoot = () => nina.TakeExposure({ ExposureTime: 1 });
+function g() { return flats(1); }
+flats(1).catch(e => nina.log(e)); void flats(2);
+plain(); nina.log("x"); nina.triggers.DitherAfterExposures({ AfterExposures: 3 }); nina.atEnd(async () => { await nina.WarmCamera(); });
+[1, 2].forEach(t => nina.log(t)); await shoot(); await g(); nina.images();
+if (await nina.lastImage()) nina.log(nina.switchValue("a"));
+`, "");
+for (const f of ["camera-tools.js", "night-demo.js", "panel-demo.js"]) { const p = [new URL("../examples/" + f, import.meta.url), new URL("../stage/" + f, import.meta.url)].find(existsSync); await check(f + " waits for everything", readFileSync(p, "utf8"), ""); }
+const actions = async line => { await page.evaluate(l => { const { editor, model } = monacoForTests; editor.setPosition({ lineNumber: l, column: model.getLineFirstNonWhitespaceColumn(l) + 1 }); editor.focus(); }, line); await page.keyboard.down("Control"); await page.keyboard.press("."); await page.keyboard.up("Control"); await wait(900); return page.$$eval(".action-widget .monaco-list-row", r => r.map(x => x.textContent.trim()).filter(x => /await/.test(x))); };
+const choose = async t => { await page.evaluate(t => { const r = [...document.querySelectorAll(".action-widget .monaco-list-row")].find(x => x.textContent.trim() === t).getBoundingClientRect(); window.spot = [r.x + 40, r.y + r.height / 2]; }, t); await page.mouse.click(...await page.evaluate(() => window.spot)); await wait(1800); };
+await check("a function that is not async is marked", "export function f() {\n  nina.UnparkScope();\n  flats(1);\n}\nf();\nflats(2);\n", "2,3,6"); let a = await actions(2); is("offers to add await", a.join() === "Add await and make the function async,Add all 3 missing awaits", a.join()); await page.screenshot({ path: process.argv[3] + "/editor-await.png" });
+await choose("Add await and make the function async"); let now = await page.evaluate(() => window.current().text); is("adds await and async", now === "export async function f() {\n  await nina.UnparkScope();\n  flats(1);\n}\nf();\nflats(2);\n", now); w = await warns(); is("then its callers are marked", w.map(x => x.split(":")[0]).join() === "3,5,6", w.join("\n"));
+a = await actions(6); await choose("Add all 3 missing awaits"); now = await page.evaluate(() => window.current().text); is("adds all of them", now === "export async function f() {\n  await nina.UnparkScope();\n  await flats(1);\n}\nawait f();\nawait flats(2);\n" && (await warns()).length === 0, now);
+await page.keyboard.down("Control"); await page.keyboard.press("z"); await page.keyboard.up("Control"); is("in one step that can be undone", (await page.evaluate(() => window.current().text)).endsWith("\nf();\nflats(2);\n"));
+await check("two calls in one function get one async", "function f() {\n  nina.UnparkScope();\n  flats(1);\n}\n", "2,3"); await actions(2); await choose("Add all 2 missing awaits"); now = await page.evaluate(() => window.current().text); is("only one", now === "async function f() {\n  await nina.UnparkScope();\n  await flats(1);\n}\n", now);
+await send({ type: "text", fresh: true, text: "own();\n" }); await send({ type: "includes", files: [{ path: "C:\\lib\\o.js", text: "function own() {}" }], missing: {}, available: [] }); await wait(1500); const none = (await warns()).length; await send({ type: "includes", files: [{ path: "C:\\lib\\o.js", text: "async function own() {}" }], missing: {}, available: [] }); await wait(1500); is("a change in an included file counts at once", none === 0 && (await warns()).length === 1, none + " " + (await warns()).join());
+await send({ type: "includes", files: [], missing: {}, available: [] });
 // Files and the network
 await send({ type: "text", fresh: true, text: 'import { readFile } from "node:fs/promises";\nconst fs = require("fs"), path = require("path");\nfs.writeFileSync(path.join("a", "b.txt"), "x", { flag: "a" });\nnina.log(fs.readFileSync("a", "utf8").length, (await readFile("a")).toString("base64"));\nconst r = await fetch("https://example.com", { method: "POST", headers: { a: "b" }, body: new URLSearchParams({ a: 1 }), signal: AbortSignal.timeout(500) });\nif (r.ok) nina.log((await r.json()).x);\n' }); await wait(2500);
 inc = await marks(); is("fetch and fs are known", inc.length === 0, inc.join("\n"));

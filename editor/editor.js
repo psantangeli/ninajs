@@ -23,6 +23,7 @@ function setLibs() {
   const names = [...libs.available.map(n => JSON.stringify(n)), "(string & {})"].join(" | ");
   const include = `/** Runs another JavaScript file here, once. Its top-level functions, constants and classes can then be used in this script.\n *\n * Looks in this script's folder first, then in the script folders of the plugin's options. */\ndeclare function include(file: ${names}): void;`;
   js.setExtraLibs([{ content: libs.nina, filePath: "file:///nina.d.ts" }, { content: include, filePath: "file:///include.d.ts" }, ...libs.files]);
+  checkAwait(); // what a call gives is known from the types
 }
 
 let editor, saved = 0, quiet = false;
@@ -169,17 +170,34 @@ editor.onDidType(t => {
 let draft; // keeps unsaved work safe if NINA closes
 model.onDidChangeContent(() => { if (quiet) return; changed(); clearTimeout(draft); draft = setTimeout(() => host.postMessage({ type: "draft", text: model.getValue() }), 1000); });
 
-// Forgetting await is the easiest mistake to make here, so it is marked
-let check;
-function missingAwait() {
-  const text = model.getValue(), marks = [];
-  for (const m of text.matchAll(/^([ \t]*)nina(?:\.from\([^)\n]*\))?\.([A-Z]\w*|target|block|loopWhile|parallel)\s*\(/gm)) {
-    const a = model.getPositionAt(m.index + m[1].length), b = model.getPositionAt(m.index + m[0].length - 1);
-    marks.push({ severity: monaco.MarkerSeverity.Warning, message: `Put await before nina.${m[2]}, or the script will not wait for it.`, startLineNumber: a.lineNumber, startColumn: a.column, endLineNumber: b.lineNumber, endColumn: b.column });
-  }
-  monaco.editor.setModelMarkers(model, "await", marks);
+// Forgetting await is the easiest mistake to make here, so it is marked. ts.worker.js finds the places.
+let check, checks = 0, unawaited = [];
+function checkAwait() { clearTimeout(check); check = setTimeout(missingAwait, 300); }
+async function missingAwait() {
+  const run = ++checks, version = model.getVersionId(); let found;
+  try { found = await (await (await ts.getJavaScriptWorker())(uri)).missingAwait(uri.toString()); }
+  catch (e) { if (run === checks) console.warn("await check: " + e); return; }
+  if (run !== checks || version !== model.getVersionId()) return; // the text has changed since, and is checked again
+  unawaited = found.map(f => {
+    const a = model.getPositionAt(f.from), b = model.getPositionAt(f.to);
+    return { severity: monaco.MarkerSeverity.Warning, message: f.message, startLineNumber: a.lineNumber, startColumn: a.column, endLineNumber: b.lineNumber, endColumn: b.column, edits: f.edits, version };
+  });
+  monaco.editor.setModelMarkers(model, "await", unawaited.map(({ edits, version, ...m }) => m));
 }
-model.onDidChangeContent(() => { clearTimeout(check); check = setTimeout(missingAwait, 300); });
+monaco.languages.registerCodeActionProvider("javascript", {
+  provideCodeActions(m, _, context) {
+    const same = (a, b) => ["message", "startLineNumber", "startColumn", "endLineNumber", "endColumn"].every(k => a[k] === b[k]);
+    const able = m === model ? unawaited.filter(u => u.edits.length && u.version === model.getVersionId()) : [], here = able.filter(u => context.markers.some(x => same(x, u)));
+    const action = (title, marks, preferred) => {
+      const edits = new Map(marks.flatMap(u => u.edits).map(e => [e.at + e.text, e])); // one async is enough for a function with several calls
+      return { title, kind: "quickfix", isPreferred: preferred, diagnostics: context.markers.filter(x => marks.some(u => same(x, u))), edit: { edits: [...edits.values()].map(e => ({ resource: uri, versionId: model.getVersionId(), textEdit: { range: monaco.Range.fromPositions(model.getPositionAt(e.at)), text: e.text } })) } };
+    };
+    const actions = here.map(u => action(u.edits.length > 1 ? "Add await and make the function async" : "Add await", [u], true));
+    if (here.length && able.length > 1) actions.push(action(`Add all ${able.length} missing awaits`, able, false));
+    return { actions, dispose() {} };
+  },
+}, { providedCodeActionKinds: ["quickfix"] });
+model.onDidChangeContent(checkAwait);
 // The panel finds the files. This page only knows the names.
 let asked = "[]";
 function includeCalls() {
