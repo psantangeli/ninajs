@@ -17,7 +17,7 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 - A prompt under the log runs commands one by one, in a session of its own.
 - Switches and filters can be given by name: `nina.SetSwitchValue({ Switch: "Flat Panel", Value: 0 })`.
 - Combined instructions take the settings of their parts: `nina.AutoExposureFlat({ Filter: "Ha", Iterations: 20, MinExposure: 0.01, MaxExposure: 15 })` takes 20 flats.
-- `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf). It covers version 0.6, so not the prompt or switch names.
+- `nina.target`, `nina.block`, `nina.loopWhile`, `nina.parallel`, `nina.atEnd` and `include` are described in [the reference](docs/nina-javascript-reference.pdf).
 
 ![The prompt](docs/pictures/prompt.png)
 

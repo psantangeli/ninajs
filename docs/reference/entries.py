@@ -17,7 +17,7 @@ add(INS, c, "TakeExposure", "Takes one exposure and saves it.", [
   ("Offset", "int", "-1", "-1 uses the camera's default offset from the profile."),
   ("Binning", "[[Binning]]", "1 x 1", "`{ X: 2, Y: 2 }` for 2 x 2.")],
   "Camera, and an image folder that exists in NINA's options",
-  ["It takes one frame. For more, use a loop.", "The filter is not a setting here. Call [[SwitchFilter]] first."],
+  ["It takes one frame. For more, use a loop or [[TakeManyExposures]].", "The filter is not a setting here. Call [[SwitchFilter]] first."],
   '''await nina.SwitchFilter({ Filter: "Ha" });
 for (let i = 0; i < 20; i++) {
   await nina.TakeExposure({ ExposureTime: 300, Gain: 100, Binning: { X: 1, Y: 1 } });
@@ -45,17 +45,23 @@ add(INS, c, "SetReadoutMode", "Chooses the camera's readout mode for normal imag
   "Camera", [], 'await nina.SetReadoutMode({ Mode: 1 });')
 add(INS, c, "SetUSBLimit", "Sets the camera's USB limit.", [("USBLimit", "int", "0", "Must be within the camera's own range.")],
   "Camera with a USB limit setting", [], 'await nina.SetUSBLimit({ USBLimit: 40 });')
-SETS = "This is a small instruction set. Its inner settings (%s) cannot be set from a script yet."
-add(INS, c, "SmartExposure", "NINA's set of filter, exposures and dither. Not useful from a script yet.", [], "",
-  [SETS % "filter, exposure time, number of frames, dither", "Write the parts out instead, as below."],
-  '''await nina.SwitchFilter({ Filter: "Ha" });
-await nina.block(async () => {
-  nina.triggers.DitherAfterExposures({ AfterExposures: 3 });
-  for (let i = 0; i < 20; i++) await nina.TakeExposure({ ExposureTime: 300 });
-});''')
-add(INS, c, "TakeManyExposures", "NINA's repeated exposure. Not useful from a script yet.", [], "",
-  [SETS % "exposure time, number of frames, gain", "Use [[TakeExposure]] in a loop instead."],
-  'for (let i = 0; i < 20; i++) await nina.TakeExposure({ ExposureTime: 60 });')
+GAIN = [("Gain", "int", "-1", "-1 uses the profile's default."), ("Offset", "int", "-1", "-1 uses the profile's default."), ("Binning", "[[Binning]]", "1 x 1", "`{ X: 2, Y: 2 }` for 2 x 2.")]
+LOST = "If one frame fails, that is written to the log and the next frame follows. The script gets no error."
+EXPOSE = [("ExposureTime", "number", "0", "Seconds."), ("ImageType", "text", '"LIGHT"', "As in [[TakeExposure]].")] + GAIN
+add(INS, c, "TakeManyExposures", "Takes a number of exposures with the same settings and saves them.", [
+  ("Iterations", "int", "1", "How many frames.")] + EXPOSE,
+  "Camera, and an image folder that exists in NINA's options",
+  ["The script's triggers, such as dither and autofocus, also run between these frames.", LOST, "To change something from frame to frame, use [[TakeExposure]] in a loop."],
+  '''nina.triggers.DitherAfterExposures({ AfterExposures: 3 });
+await nina.SwitchFilter({ Filter: "Ha" });
+await nina.TakeManyExposures({ Iterations: 20, ExposureTime: 300, Gain: 100 });''')
+add(INS, c, "SmartExposure", "Changes the filter, takes a number of exposures and dithers between them, in one call.", [
+  ("Iterations", "int", "2", "How many frames."), ("Filter", "text", "none", "The filter's name, exactly as in the active profile. Without it the filter stays as it is.")] + EXPOSE + [
+  ("AfterExposures", "int", "1", "Dithers after this many light frames. 0 turns it off.")],
+  "Camera, and an image folder that exists in NINA's options. A filter wheel if you give a filter, and a guider to dither",
+  ["It dithers after every frame unless you change `AfterExposures`. Without a guider, give 0, or each dither is logged as a failure.", LOST],
+  '''for (const Filter of ["Ha", "OIII", "SII"])
+  await nina.SmartExposure({ Filter, Iterations: 10, ExposureTime: 300, AfterExposures: 3 });''')
 
 # ---- Filter wheel
 add(INS, "Filter wheel", "SwitchFilter", "Moves the filter wheel.", [("Filter", "text", "none", "The filter's name, exactly as in the active profile.")],
@@ -145,27 +151,43 @@ add(INS, c, "ToggleLight", "Turns the flat panel's light on or off.", [("OnOff",
 add(INS, c, "SetBrightness", "Sets the flat panel's brightness.", [("Brightness", "int", "0", "In the panel's own units.")], "Flat panel with a light", [], 'await nina.SetBrightness({ Brightness: 50 });')
 HT = [("HistogramTargetPercentage", "number", "0.5", "Wanted histogram level, from 0 to 1. `0.5` is 50 %."), ("HistogramTolerancePercentage", "number", "0.1", "Allowed difference, from 0 to 1.")]
 KP = ("KeepPanelClosed", "true / false", "false", "`true` leaves the cover closed afterwards.")
-FL = "Takes one flat with the filter that is in place. Its filter, frame count, gain, offset and binning cannot be set from a script yet."
-add(INS, c, "AutoExposureFlat", "Finds the exposure time for a good flat, then takes it.", [
-  ("MinExposure", "number", "0", "Shortest time to try, in seconds."), ("MaxExposure", "number", "10", "Longest time to try, in seconds.")] + HT + [KP],
-  "Camera", [FL, "The panel's brightness is fixed at 50."],
-  'await nina.SwitchFilter({ Filter: "Ha" });\nawait nina.AutoExposureFlat({ MinExposure: 0.1, MaxExposure: 20 });')
-add(INS, c, "AutoBrightnessFlat", "Finds the panel brightness for a good flat, then takes it.", [
-  ("MinBrightness", "int", "20", "Lowest brightness to try."), ("MaxBrightness", "int", "100", "Highest brightness to try.")] + HT + [KP],
-  "Camera and flat panel", [FL, "Its exposure time cannot be set either and is 0 seconds, so it is not useful yet. Use [[AutoExposureFlat]]."], '')
-add(INS, c, "SkyFlat", "Takes a twilight flat and adjusts the exposure to the changing sky.", [
-  ("MinExposure", "number", "0", "Shortest time allowed, in seconds."), ("MaxExposure", "number", "10", "Longest time allowed, in seconds.")] + HT + [
+FRAMES = [("Iterations", "int", "1", "How many flats."), ("Filter", "text", "none", "The filter's name, exactly as in the active profile. Without it the filter stays as it is.")]
+PANEL = "Closes the cover and turns the light on first. At the end it turns the light off and opens the cover. What the panel cannot do is left out."
+SAVED = "With a flat panel, the brightness and time it found are also saved in the profile, for [[TrainedFlatExposure]]."
+add(INS, c, "AutoExposureFlat", "Finds the exposure time for a good flat, then takes a set of flats with it.", FRAMES + [
+  ("MinExposure", "number", "0", "Shortest time to try, in seconds."), ("MaxExposure", "number", "10", "Longest time to try, in seconds.")] + HT + [
+  ("Brightness", "int", "50", "Brightness of the panel, in its own units.")] + GAIN + [KP],
+  "Camera. A filter wheel if you give a filter. A flat panel is used if there is one",
+  ["`ExposureTime` and `ImageType` cannot be set, because the instruction decides them.", "Fails if no time between `MinExposure` and `MaxExposure` gives the wanted level. The light is then turned off, but the cover stays closed.", PANEL, SAVED],
+  '''for (const Filter of ["L", "Ha"])
+  await nina.AutoExposureFlat({ Filter, Iterations: 20, MinExposure: 0.01, MaxExposure: 15 });''')
+add(INS, c, "AutoBrightnessFlat", "Finds the panel brightness for a good flat, then takes a set of flats with it.", FRAMES + [
+  ("ExposureTime", "number", "1", "Seconds. Stays the same for all of them."),
+  ("MinBrightness", "int", "20", "Lowest brightness to try."), ("MaxBrightness", "int", "100", "Highest brightness to try.")] + HT + GAIN + [KP],
+  "Camera and flat panel. A filter wheel if you give a filter",
+  ["`Brightness` and `ImageType` cannot be set, because the instruction decides them.", "Fails if no brightness between `MinBrightness` and `MaxBrightness` gives the wanted level. The light is then turned off, but the cover stays closed.", PANEL, SAVED],
+  'await nina.AutoBrightnessFlat({ Filter: "Ha", Iterations: 20, ExposureTime: 3, MaxBrightness: 200 });')
+add(INS, c, "SkyFlat", "Takes a set of twilight flats and adjusts the exposure to the changing sky.", FRAMES + [
+  ("MinExposure", "number", "0", "Shortest time allowed, in seconds."), ("MaxExposure", "number", "10", "Longest time allowed, in seconds.")] + HT + GAIN + [
   ("ShouldDither", "true / false", "false", "`true` moves the mount a little between frames."),
   ("DitherPixels", "number", "from profile", "How far to move, in pixels."), ("DitherSettleTime", "number", "from profile", "Seconds to wait after moving.")],
-  "Camera. For dithering, also an unparked mount that can pulse guide", [FL], 'await nina.SkyFlat({ MinExposure: 0.5, MaxExposure: 15 });')
-TR = "It uses the exposure trained for no filter, default gain, offset and binning. These, and the number of frames, cannot be set from a script yet."
-add(INS, c, "TrainedFlatExposure", "Takes one flat with the brightness and time trained in NINA.", [KP], "Camera, flat panel and a trained exposure", [TR], 'await nina.TrainedFlatExposure({ KeepPanelClosed: true });')
-add(INS, c, "TrainedDarkFlatExposure", "Takes one dark with the time trained for a flat.", [KP], "Camera, flat panel and a trained exposure", [TR], 'await nina.TrainedDarkFlatExposure({ KeepPanelClosed: true });')
+  "Camera. A filter wheel if you give a filter. For dithering, also an unparked mount that can pulse guide",
+  ["`ExposureTime` and `ImageType` cannot be set, because the instruction decides them.", "Fails if the sky is too bright or too dark for the allowed times."],
+  'await nina.SkyFlat({ Filter: "L", Iterations: 15, MaxExposure: 15, ShouldDither: true });')
+TR = "NINA looks up the training by filter, gain, offset and binning, so give the same ones as when it was trained. It fails if there is none."
+add(INS, c, "TrainedFlatExposure", "Takes a set of flats with the brightness and time trained in NINA.", FRAMES + GAIN + [KP], "Camera, flat panel and a trained exposure. A filter wheel if you give a filter",
+  [TR, "`ExposureTime`, `Brightness` and `ImageType` cannot be set.", PANEL], 'await nina.TrainedFlatExposure({ Filter: "Ha", Iterations: 20, Gain: 100 });')
+add(INS, c, "TrainedDarkFlatExposure", "Takes a set of darks with the time trained for a flat.", [
+  ("Iterations", "int", "1", "How many darks."), ("Filter", "text", "none", "The filter whose training is used. The filter wheel does not move.")] + GAIN + [KP], "Camera, flat panel and a trained exposure",
+  [TR, "`ExposureTime`, `Brightness` and `ImageType` cannot be set.", "The panel's cover is closed and its light is off."], 'await nina.TrainedDarkFlatExposure({ Filter: "Ha", Iterations: 20, Gain: 100 });')
 
 # ---- Switch, safety
 add(INS, "Switches and safety", "SetSwitchValue", "Sets one of the switch hub's outputs.", [
-  ("SwitchIndex", "int", "0", "Position in the hub's list of writable switches, counting from 0."), ("Value", "number", "0", "Must be within the switch's range. An on/off switch usually takes 1 and 0.")],
-  "Switch", [], 'await nina.SetSwitchValue({ SwitchIndex: 2, Value: 1 });')
+  ("Switch", "text", "none", "The switch's name, as NINA shows it. Capital letters do not matter."),
+  ("SwitchIndex", "int", "0", "Instead of `Switch`: the position in the hub's list of writable switches, counting from 0."),
+  ("Value", "number", "0", "Must be within the switch's range. An on/off switch usually takes 1 and 0.")],
+  "Switch", ["Give either `Switch` or `SwitchIndex`, not both.", "The name is looked up when the instruction runs, so the hub must be connected by then. A wrong name is an error that lists the right ones.",
+  "If several switches share a name, choose one with `SwitchIndex`."], 'await nina.SetSwitchValue({ Switch: "Flat Panel", Value: 10.25 });')
 add(INS, "Switches and safety", "WaitUntilSafe", "Waits until the safety monitor reports safe.", [], "Safety monitor", [], 'await nina.WaitUntilSafe();')
 
 # ---- Waiting
@@ -211,7 +233,7 @@ add(TRI, c, "AutofocusAfterExposures", "Autofocuses after a number of light fram
   'nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });')
 add(TRI, c, "AutofocusAfterTimeTrigger", "Autofocuses when some time has passed.", [("Amount", "number", "30", "Minutes since the last autofocus, or since the trigger was added.")], "Camera and focuser", [AF],
   'nina.triggers.AutofocusAfterTimeTrigger({ Amount: 60 });')
-add(TRI, c, "AutofocusAfterTemperatureChangeTrigger", "Autofocuses when the focuser's temperature has changed.", [("Amount", "number", "5", "Change in °C since the last autofocus, up or down.")], "Camera, and a focuser that reports a temperature", [AF],
+add(TRI, c, "AutofocusAfterTemperatureChangeTrigger", "Autofocuses when the focuser's temperature has changed.", [("Amount", "number", "5", "Change in °C, up or down, since the last autofocus, or since the trigger was added.")], "Camera, and a focuser that reports a temperature", [AF],
   'nina.triggers.AutofocusAfterTemperatureChangeTrigger({ Amount: 1.5 });')
 add(TRI, c, "AutofocusAfterHFRIncreaseTrigger", "Autofocuses when the stars get larger.", [
   ("Amount", "number", "5", "Increase of the HFR trend in percent, compared with the best frame since the last autofocus."),
@@ -319,3 +341,21 @@ T = [
 ]
 TIMES = [("Time", "The clock time given by Hours, Minutes and Seconds"), ("Sunset", "Sunset"), ("CivilDusk", "Sun 6° below the horizon, evening"), ("NauticalDusk", "Sun 12° below, evening"), ("Dusk", "Astronomical dusk, Sun 18° below"),
   ("Dawn", "Astronomical dawn, Sun 18° below"), ("NauticalDawn", "Sun 12° below, morning"), ("CivilDawn", "Sun 6° below, morning"), ("Sunrise", "Sunrise"), ("Meridian", "When the target crosses the meridian. Needs [[nina.target]]")]
+
+# ---- Examples in the chapter about the panel (build.py)
+FRAMED = '''const imagingTarget = { name: "M 31", ra: "00:42:44.30", dec: "+41:16:09.0", rotation: 35 };
+
+await nina.target(imagingTarget.name, imagingTarget, async () => {
+  await nina.CenterAndRotate();
+  await nina.TakeManyExposures({ Iterations: 20, ExposureTime: 120 });
+});'''
+MOSAIC = '''const imagingTargets = [
+  { name: "M 31 Panel 1", ra: "00:40:02.10", dec: "+40:41:20.5", rotation: 35 },
+  { name: "M 31 Panel 2", ra: "00:45:28.40", dec: "+41:50:41.0", rotation: 35 },
+];
+
+for (const t of imagingTargets)
+  await nina.target(t.name, t, async () => {
+    await nina.CenterAndRotate();
+    await nina.TakeManyExposures({ Iterations: 10, ExposureTime: 120 });
+  });'''

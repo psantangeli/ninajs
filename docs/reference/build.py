@@ -59,6 +59,7 @@ def build(pages):
     def toc_part(i, title, subs):
         return f'<div class="tp"><a class="t1" href="#{i}">{title}{pg(i)}</a>' + "".join(f'<a class="t2" href="#{a}"><span class="tn">{b}</span>{pg(a)}</a>' for a, b in subs) + "</div>"
     toc = [toc_part("basics", "Basics", [("calls", "Calling an element"), ("errors", "Errors"), ("everywhere", "Settings that every instruction has"), ("js", "What JavaScript can use")]),
+      toc_part("panel", "The panel", [("prompt", "The prompt"), ("follow", "Following a script"), ("framing", "Copy from Framing")]),
       toc_part("functions", "Functions of the plugin", [(ids[f[0]], f"<code>{f[0]}</code>") for f in F])]
     body = []
     for kind, i, title, intro in [(INS, "instructions", "Instructions", "Each is called as `await nina.Name({ ... })`."), (TRI, "triggers", "Triggers", "Each is added as `nina.triggers.Name({ ... })`, without `await`, and lasts until its block ends. See [[nina.triggers]]."), (CON, "conditions", "Conditions", "Each works in two places: `nina.conditions.Name({ ... })` for a loop, see [[nina.loopWhile]], and `nina.when.Name({ ... })` for a single question, see [[nina.when]].")]:
@@ -101,6 +102,7 @@ await nina.ParkScope();
 // A trigger, without await
 nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 <ul><li>Names are case sensitive: {rich("`AfterExposures`, not `afterExposures`")}. A wrong name is an error that lists the right ones.</li>
+<li>Settings always need their names and braces: {rich("`nina.WaitForTimeSpan({ Time: 5 })`, not `nina.WaitForTimeSpan(5)`")}.</li>
 <li>Where the type says "whole number", a value such as 2.5 is an error.</li>
 <li>An instruction gives back {rich('`"FINISHED"` or `"SKIPPED"`')}.</li>
 <li>Only one instruction runs at a time. To run several, use {rich("[[nina.parallel]]")}.</li></ul>
@@ -123,13 +125,42 @@ nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 {code('await nina.Center({ Attempts: 3 });')}
 <p class="fine">Some elements accept a few more settings that NINA or the plugin manages: {rich("`Inherited`, `HasDsoParent`, `ExposureCount`, `CompletedIterations`, `Name`, `IsExpanded`")}. Leave them out.</p>
 <h2 id="js">What JavaScript can use</h2>
-<p>The whole JavaScript language, but not the extras of a browser or of Node: there is no {rich("`setTimeout`, `console`, `fetch` or `import`")}. Use {rich("[[WaitForTimeSpan]], [[nina.log]], [[ExternalScript]] and [[include]]")}.</p>'''
+<p>The whole JavaScript language, but not the extras of a browser or of Node: there is no {rich("`setTimeout`, `fetch` or `import`, and `console.log` in a script writes nowhere")}. Use {rich("[[WaitForTimeSpan]], [[nina.log]], [[ExternalScript]] and [[include]]")}.</p>'''
+    keys = [("Enter", "Runs the command. If it is not finished, for example after an open brace, Enter adds a line."), ("Shift+Enter", "Adds a line."), ("Tab", "Completes names, settings, file names in `include` and switch names."), ("Up, Down", "Bring back earlier commands. The last 200 are kept, also when NINA is closed."), ("Esc", "Clears the line."), ("Ctrl+L", "Clears the log.")]
+    panel = f'''<h1 id="panel">The panel</h1><p>The JavaScript tab on NINA's Imaging page. This chapter covers what matters for writing scripts and commands.</p>
+<h2 id="prompt">The prompt</h2>
+<p>The line under the log runs JavaScript as you type it. Everything in this document works there too.</p>
+{code("""const seconds = 5
+nina.TakeExposure({ ExposureTime: seconds })
+include("camera-tools")
+nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees: -5 } } })""")}
+<table class="p whole"><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>{"".join(f"<tr><td>{a}</td><td>{rich(b)}</td></tr>" for a, b in keys)}</tbody></table>
+<ul><li>All commands share one session: variables, functions, included files and triggers stay until <b>Reset</b>. A script that you start has a session of its own and sees none of them.</li>
+<li>{rich("`$_` is the result of the last command.")}</li>
+<li>{rich("`await` may be left out for the last instruction of a command. Between instructions in one command you still need it.")}</li>
+<li>{rich("`const` and `let` may declare the same name again. Names that an included file declared are the exception.")}</li>
+<li>{rich("`console.log` writes to the log here, like [[nina.log]].")}</li>
+<li>Triggers that you add act only while a command runs.</li>
+<li>{rich("[[nina.atEnd]] outside a block runs its function at Reset.")}</li>
+<li>A file that you change after including it needs Reset before it can be included again.</li>
+<li><b>Stop</b> ends the command and keeps the session.</li>
+<li>The prompt waits while a script runs. While NINA runs a sequence or an exposure of its own, only commands without instructions work.</li></ul>
+<h2 id="follow">Following a script</h2>
+<ul><li>The panel shows the file and line that is running, also inside included files. <b>Back to</b> returns to the script you started, and <b>Go to</b> follows again.</li>
+<li>After an error or Stop, that file and line stay in view, and <b>Edit</b> opens the file there. <b>Start</b> always runs the main script.</li>
+<li>{rich("With [[nina.parallel]] the panel follows one of the functions.")}</li></ul>
+<h2 id="framing">Copy from Framing</h2>
+<p>This button in Edit mode writes what is framed on NINA's Framing page into the script, as a constant for {rich("[[nina.target]]")}:</p>
+{code(FRAMED)}
+<p>A mosaic becomes an array of such targets:</p>
+{code(MOSAIC)}
+<ul><li>With the cursor inside a target, the button updates that target and keeps its name. Anywhere else it adds a new one, {rich("`imagingTarget2` and so on")}.</li></ul>'''
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css")).read()
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NINA JavaScript reference</title><style>{css}</style></head><body>
 <header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, and the functions of the JavaScript plugin, with their parameters.</p>
-<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.6 &nbsp;·&nbsp; 29 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
+<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.8.2 &nbsp;·&nbsp; 29 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
 <div class="tl">Contents</div><nav>{"".join(toc)}</nav>
-{basics}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
+{basics}{panel}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
 {"".join(body)}<h1 id="shared">Shared values</h1><p>Settings that several elements use.</p>{"".join(shared(t) for t in T)}
 <h1 id="index">Index</h1><p>Bold entries are elements and functions. Plain names in code type are parameters. The rest are the names that NINA's sequencer shows.</p><div class="index">{rows}</div></body></html>'''
 
