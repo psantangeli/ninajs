@@ -60,8 +60,8 @@ def access():
     c = lambda t: f"<code>{esc(t, quote=False)}</code>"
     fsrows = "".join(f"<tr><td><code class=pn>{n}</code></td><td>{c(a)}</td><td>{g}</td><td>{rich(m)}</td></tr>" for n, a, g, m in FILES)
     return f'''<h1 id="access">Files and network</h1><h2 id="options">The plugin's options</h2>
-<p>They are on NINA's Plugins page, under <b>JavaScript (proof)</b>. NINA keeps them with the active profile, so another profile can have other options.</p>
-{rows2("Option", "Meaning", [("Folders for scripts that others include", rich("Where [[include]] looks after the script's own folder. One folder, or several with semicolons between them, as in PATH: `D:\\Scripts;D:\\Shared`. The first folder that has the file wins. The default is `Documents\\N.I.N.A\\JavaScript`.")), ("Let scripts use the network (fetch)", rich("Off at first. Without it, `fetch` is an error.")), ("Let scripts read and write files (fs)", rich("Off at first. Without it, `fs` is an error."))])}
+<p>They are on NINA's Plugins page, under <b>JavaScript</b>. NINA keeps them with the active profile, so another profile can have other options.</p>
+{rows2("Option", "Meaning", [("Script folders", rich("Where [[include]] looks after the script's own folder. One folder, or several with semicolons between them, as in PATH: `D:\\Scripts;D:\\Shared`. The first folder that has the file wins. The default is `Documents\\N.I.N.A\\JavaScript`.")), ("Network access (fetch)", rich("Off at first. Without it, `fetch` is an error.")), ("File access (fs)", rich("Off at first. Without it, `fs` is an error."))])}
 <ul><li><b>File access reaches every file that you can open yourself.</b> Turn these on only for scripts that you trust.</li><li>A change counts at once, also for a script that is running.</li></ul>
 <h2 id="network">Network: <code>fetch</code></h2><p>Asks a web address and gives its answer, as in a browser.</p><pre class="sig">await fetch("https://...", {{ ... }})</pre>
 {table(FETCH)}<p>The answer has:</p>{table([(n, t, "", m) for n, t, m in ANSWER], head="Value")}
@@ -214,7 +214,7 @@ nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees:
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css")).read()
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NINA JavaScript reference</title><style>{css}</style></head><body>
 <header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, the functions of the JavaScript plugin, the live values of the equipment, and access to files and the network.</p>
-<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
+<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11.2 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
 <div class="tl">Contents</div><nav>{"".join(toc)}</nav>
 {basics}{panel}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
 {"".join(body)}<h1 id="shared">Shared values</h1><p>Settings that several elements use.</p>{"".join(shared(t) for t in T)}
