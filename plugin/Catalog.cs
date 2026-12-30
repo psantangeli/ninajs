@@ -169,6 +169,33 @@ public class Catalog {
         Apply(entity, json); return entity;
     }
 
+    /// <summary>
+    /// Some plugins check a setting in the background: Remote Copy looks whether a folder exists. On NINA's sequencer page there is plenty of
+    /// time for that, but a script runs an instruction at once, and NINA asks only once whether its settings are good. So this waits for the answer.
+    /// Remote Copy also loses the first answer when a second setting comes before it, so texts are set again, one at a time.
+    /// NINA's own instructions answer at once.
+    /// </summary>
+    public static async Task Settle(ISequenceItem item, Action<string> waiting, CancellationToken stop) {
+        if (item is not IValidatable v || item is ISequenceContainer || Plugin(item) == "NINA.Sequencer" || v.Validate()) return;
+        var texts = Settings(item.GetType()).Where(p => p.PropertyType == typeof(string) && p.Name != "Name" && !string.IsNullOrEmpty((string?)p.GetValue(item))).ToList();
+        string Issues() => string.Join(", ", v.Issues ?? []);
+        waiting(Issues());
+        // True when the settings are good. With "news" it also ends when the answer changes.
+        async Task<bool> Good(int ms, bool news) {
+            var before = Issues();
+            for (var t = System.Diagnostics.Stopwatch.StartNew(); t.ElapsedMilliseconds < ms;) {
+                await Task.Delay(50, stop);
+                if (v.Validate()) return true;
+                if (news && Issues() != before) return false;
+            }
+            return false;
+        }
+        if (await Good(texts.Count == 0 ? 2000 : 1000, false)) return;
+        for (var total = System.Diagnostics.Stopwatch.StartNew(); texts.Count > 0 && total.ElapsedMilliseconds < 9000;)
+            foreach (var p in texts) { p.SetValue(item, p.GetValue(item)); if (await Good(2500, true)) return; }
+        // Still not good: NINA fails the instruction and names the reason
+    }
+
     void Apply(ISequenceEntity entity, string json) {
         var given = JObject.Parse(json); FixSign(given);
         var known = Settings(entity.GetType()).ToDictionary(p => p.Name);

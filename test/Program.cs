@@ -66,7 +66,7 @@ string[]? switchNames = null; // null: not connected
 System.Collections.ObjectModel.ReadOnlyCollection<NINA.Equipment.Interfaces.IWritableSwitch>? switchList = null;
 void Device(params string[]? names) { switchNames = names; switchList = names == null ? null : new(names.Select((n, i) => Fake.Make<NINA.Equipment.Interfaces.IWritableSwitch>((m, _) => m switch { "get_Name" => n, "get_Id" => (short)(i + 5), "get_Maximum" => 12.0, "Equals" => null, _ => null })).ToList()); }
 var switches = Fake.Make<ISwitchMediator>((m, a) => m == "GetInfo" ? new NINA.Equipment.Equipment.MySwitch.SwitchInfo { Connected = switchNames != null, WritableSwitches = switchList } : m == "SetSwitchValue" ? Do(() => ev.Enqueue(FormattableString.Invariant($"switch {a![0]} = {a[1]}"))) ?? Task.CompletedTask : null);
-var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(), new NINA.Sequencer.SequenceItem.Switch.SetSwitchValue(switches),
+var items = new ISequenceItem[] { new TakeExposure(profile, camera, imaging, saver, history), new WaitForTimeSpan(), new Other.TakeExposure(), new NeighborNote(), new ScriptContainer(profile), new Where(), new Slew(), new CopyStart(), new NINA.Sequencer.SequenceItem.Switch.SetSwitchValue(switches),
     new DeepSkyObjectContainer(profile, Fake.Make<NINA.Astrometry.Interfaces.INighttimeCalculator>((_, _) => null), null!, null!, null!, camera, Fake.Make<IFilterWheelMediator>((m, _) => m == "GetInfo" ? new NINA.Equipment.Equipment.MyFilterWheel.FilterWheelInfo() : null)),
    new NINA.Sequencer.SequenceItem.FlatDevice.AutoExposureFlat(profile, camera, imaging, saver, history, wheel, cover), new SmartExposure(profile, camera, imaging, saver, history, wheel, guider), new TakeManyExposures(profile, camera, imaging, saver, history),
     new NINA.Sequencer.SequenceItem.FlatDevice.TrainedFlatExposure(profile, camera, imaging, saver, history, wheel, cover) };
@@ -142,6 +142,11 @@ exposureMs = 50;
     await T("many exposures in a loop with a condition", "await nina.loopWhile(nina.conditions.LoopCondition({ Iterations: 2 }), () => nina.TakeManyExposures({ Iterations: 2, ExposureTime: 1 }));", (c, s) => s == "expose 1s | expose 1s | expose 1s | expose 1s" && S(c, SequenceEntityStatus.FINISHED));
     { var ts = catalog.Types(); int a = ts.IndexOf("interface AutoExposureFlatSettings"); var shape = ts[a..ts.IndexOf("\n}", a)]; Console.WriteLine(shape);
       await T("the editor knows these settings", "nina.log(nina.list().find(e => e.name === 'AutoExposureFlat').settings)", (c, s) => shape.Contains("Iterations?: number") && shape.Contains("Filter?: \"L\" | \"Ha\"") && shape.Contains("Brightness?") && !shape.Contains("ExposureTime") && !shape.Contains("OnOff") && !shape.Contains("IsExpanded") && c.Log.Contains("Iterations") && !c.Log.Contains("IsExpanded")); }
+    // Remote Copy checks its folders in the background, and forgets the first answer when it comes after the second setting
+    foreach (var (src, dst) in new[] { (0, 0), (0, 400), (100, 0), (100, 700), (1200, 300), (1500, 1500) })
+        await T($"folders checked in the background, {src} and {dst} ms", "await nina.CopyStart({ Src: 'C:/a', Dst: 'C:/b' }); await nina.TakeExposure({ ExposureTime: 1 });", (c, s) => s == "copy C:/a to C:/b | expose 1s" && S(c, SequenceEntityStatus.FINISHED), (o, c, _) => { CopyStart.Ran = x => ev.Enqueue(x); CopyStart.Slow = p => p == "C:/a" ? src : dst; });
+    await T("a folder that is not there still fails", "try { await nina.CopyStart({ Src: 'C:/a', Dst: 'C:/missing' }); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("CopyStart failed: destination folder does not exist"), (o, c, _) => CopyStart.Slow = p => 20);
+    await T("Stop while a folder is checked", "await nina.CopyStart({ Src: 'C:/a', Dst: 'C:/missing' });", (c, s) => s == "" && S(c, SequenceEntityStatus.CREATED), (o, c, t) => t.CancelAfter(1500));
     Device("Mount", "Flat Panel", "Dew A", "Dew A", "Camera");
     await T("a switch by name", "await nina.SetSwitchValue({ Switch: 'Flat Panel', Value: 10.25 }); await nina.SetSwitchValue({ Value: 1, Switch: 'camera' }); await nina.SetSwitchValue({ SwitchIndex: 2, Value: 3 }); await nina.SetSwitchValue({ Switch: 0, Value: 4 }); await nina.SetSwitchValue({ SwitchIndex: 'Mount', Value: 5 });", (c, s) => s == "switch 1 = 10.25 | switch 4 = 1 | switch 2 = 3 | switch 0 = 4 | switch 0 = 5" && S(c, SequenceEntityStatus.FINISHED));
     await T("switch names that do not work", "for (const s of [{ Switch: 'Flats' }, { Switch: 'Dew A' }, { Switch: 'Mount', SwitchIndex: 2 }, { Switch: 'Mount', Value: 13 }]) try { await nina.SetSwitchValue(s); } catch (e) { nina.log(e.message); }", (c, s) => s == "" && c.Log.Contains("There is no switch called \"Flats\"") && c.Log.Contains("There is: \"Mount\", \"Flat Panel\"") && c.Log.Contains("Several switches are called \"Dew A\": numbers 2, 3") && c.Log.Contains("not both") && c.Log.Contains("SetSwitchValue failed"));
@@ -291,6 +296,22 @@ public class Where : SequenceItem {
     static IDeepSkyObjectContainer Set(ISequenceContainer c) => c as IDeepSkyObjectContainer ?? Set(c.Parent);
 }
 /// <summary>Takes its position from the target as NINA's SlewScopeToRaDec does.</summary>
+/// <summary>Checks its folders exactly as Remote Copy's RobocopyStart does.</summary>
+public class CopyStart : SequenceItem, NINA.Sequencer.Validations.IValidatable {
+    public static Func<string, int> Slow = _ => 0; public static Action<string> Ran = _ => { };
+    string src = "", dst = ""; bool srcExists, dstExists; int counter;
+    [Newtonsoft.Json.JsonProperty] public string Src { get => src; set { src = value; Check(src, r => srcExists = r); } }
+    [Newtonsoft.Json.JsonProperty] public string Dst { get => dst; set { dst = value; Check(dst, r => dstExists = r); } }
+    void Check(string path, Action<bool> set) {
+        if (string.IsNullOrEmpty(path)) { set(false); return; }
+        counter++;
+        Task.Run(() => { int mine = counter; Thread.Sleep(Slow(path)); if (mine == counter) set(!path.Contains("missing")); });
+    }
+    public IList<string> Issues { get; set; } = new List<string>();
+    public bool Validate() { var i = new List<string>(); if (!srcExists) i.Add("source folder does not exist"); if (!dstExists) i.Add("destination folder does not exist"); Issues = i; return i.Count == 0; }
+    public override object Clone() => new CopyStart { Src = Src, Dst = Dst };
+    public override Task Execute(IProgress<ApplicationStatus> p, CancellationToken t) { Ran($"copy {src} to {dst}"); return Task.CompletedTask; }
+}
 public class Slew : SequenceItem {
     [Newtonsoft.Json.JsonProperty] public string Tag { get; set; } = ""; [Newtonsoft.Json.JsonProperty] public bool Inherited { get; set; }
     [Newtonsoft.Json.JsonProperty] public NINA.Astrometry.InputCoordinates Coordinates { get; set; } = new();

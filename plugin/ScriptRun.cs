@@ -266,6 +266,7 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         if (root != null) root.FailureEvent += OnFailure;
         try {
             if (!free) await Triggers(s.Container, () => ScriptContainer.TriggersBefore(s.Container, s.Previous, item, progress, stop), stop);
+            await Catalog.Settle(item, why => progress.Report(new ApplicationStatus { Source = "JavaScript", Status = $"Waiting for {item.GetType().Name}: {why}" }), stop);
             stop.ThrowIfCancellationRequested();
             owner.Begin(item); var ends = m.StepBegins(trace, text, (item as NINA.Sequencer.SequenceItem.Imaging.TakeExposure)?.ExposureTime);
             try { await item.Run(progress, stop); } finally { owner.Finish(item); ends(item.Status.ToString()); }
