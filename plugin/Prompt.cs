@@ -47,6 +47,8 @@ interface IPromptHost {
     bool ScriptRuns { get; }
     /// <summary>Reserves the camera as NINA's own sequencer does, or says why instructions cannot run now.</summary>
     string? Reserve(); void Release();
+    /// <summary>For giving it back during a pause.</summary>
+    CameraLease Camera { get; }
     void Report(ApplicationStatus s); void Say(string note); void PromptChanged();
     string Folder { get; }
 }
@@ -124,7 +126,7 @@ public sealed class Prompt : BaseINPC {
             s.Run.Locked = host.Reserve(); reserved = s.Run.Locked == null;
             var root = new SequenceRootContainer { Name = s.Box.Name, SequenceTitle = s.Box.Name };
             root.Add(new StartAreaContainer()); root.Add(target); root.Add(new EndAreaContainer());
-            s.Box.ResetProgress(); target.Add(s.Box); s.Box.Resume(); s.Box.Monitor.Command(text);
+            s.Box.ResetProgress(); target.Add(s.Box); s.Box.Pausing.Reset(); s.Box.Pausing.Camera = reserved ? host.Camera : null; s.Box.Resume(); s.Box.Monitor.Command(text);
             s.Box.Job = async (p, t, f) => { ran = true; kept = await job(p, t, f); };
             await Task.Run(() => root.Run(new Forward(p => { p.Source = "JavaScript"; host.Report(p); }), stop.Token));
         } catch (OperationCanceledException) { } catch (Exception e) { Logger.Error(e); s.Box.Monitor.Answer(ScriptState.Failed, e.Message); ran = true; }

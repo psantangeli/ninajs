@@ -187,6 +187,9 @@ public class ScriptMonitor : BaseINPC {
         held = [(at, LineMark.Error)]; away = false; places.Clear(); followed = null; MarkAll(); Show(at); RaisePropertyChanged(nameof(Badge)); Headline = "Failed: " + FirstLine(message);
     });
 
+    internal void CameraFree() => Ui(() => { if (State == ScriptState.Paused) Detail = "Paused before this instruction. The camera is free for snapshots. Triggers do not run, and Resume does not undo what you change, such as the filter or where the mount points."; });
+    internal void CameraBusy() => Ui(() => { if (State != ScriptState.Stopping) Detail = "Waiting for the camera. NINA is still using it, for example for a snapshot or live view."; });
+
     /// <summary>The block says which of several parallel branches moves on.</summary>
     internal void Next(int block, string trace, bool waiting, string text) { var at = Places(trace); Ui(() => {
         places[block] = (at, waiting ? LineMark.Waiting : LineMark.Current, text + Inside(at)); MarkAll();

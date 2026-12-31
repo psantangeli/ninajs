@@ -282,7 +282,13 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
     async Task<string> StepNow(Scope s, ISequenceItem item, string text, string trace) {
         await Task.Delay(1); // leave the script's thread
         var m = owner.Monitor; var stop = s.Token; var free = Cleaning(s);
-        if (!free && owner.GateClosed) { m.Next(s.Id, trace, true, text); await owner.WaitAtGate(stop); CheckAlive(s); }
+        var pausing = owner.Pausing; pausing.Live = catalog.Live;
+        if (free) await pausing.EnterCleanup(Catalog.WithParts(item).Any(e => e is NINA.Sequencer.Interfaces.IExposureItem), stop); else await pausing.Enter(() => m.Next(s.Id, trace, true, text), stop);
+        try { return await RunNow(s, item, text, trace, stop, free); } finally { await pausing.Leave(); }
+    }
+
+    async Task<string> RunNow(Scope s, ISequenceItem item, string text, string trace, CancellationToken stop, bool free) {
+        CheckAlive(s); var m = owner.Monitor;
         m.Next(s.Id, trace, false, text);
         // Attached but not listed: the item sees its target and root, and nothing is saved into the sequence
         item.AttachNewParent(s.Container); catalog.KeepCoordinates(item);
@@ -317,6 +323,8 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         }
         return item.Status.ToString();
     }
+
+    bool TestShot(NINA.WPF.Base.Model.ImageHistoryPoint p) { var all = owner.Pausing.TestShots; lock (all) return all.Contains(p); }
 
     static bool Within(ISequenceEntity part, ISequenceItem whole) { for (var c = part.Parent; c != null; c = c.Parent) if (ReferenceEquals(c, whole)) return true; return false; }
 
@@ -396,8 +404,8 @@ public partial class ScriptRun(ScriptContainer owner, Catalog catalog, IProgress
         public string LiveNames() => Live.Names();
         public string Read(string device, string name) => run.Known.Live.Read(device, name);
         public string SwitchValue(string name) => run.Known.Live.SwitchValue(name);
-        public string Images() => run.Known.Live.Images();
-        public Task<string> LastImage(int ctx) => run.Wait(ctx, run.Known.Live.LastImage);
+        public string Images() => run.Known.Live.Images(run.TestShot);
+        public Task<string> LastImage(int ctx) => run.Wait(ctx, t => run.Known.Live.LastImage(t, run.TestShot));
         // fetch and fs. Access asks the options each time
         public void Allow(string what) { if (what == "network") Access.Network(); else Access.Files(); }
         public Task<Access.Answer> Fetch(int ctx, string url, string method, string headers, object? body, double ms) { var b = body is null or Undefined ? null : Access.Content(body, "utf8"); return run.Wait(ctx, t => Access.Fetch(url, method, headers, b, ms, t)); }
