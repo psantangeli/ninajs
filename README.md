@@ -15,7 +15,7 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 **[Reference (PDF)](docs/nina-javascript-reference.pdf)** · [Examples](examples) · [Building from source](docs/building.md)
 
 > [!WARNING]
-> This is a beta. Scripts control your equipment, so try a new one with simulators first, and only run scripts that you trust.
+> This is a beta that is **largely untested on real equipment**. It has run mostly with simulators, and never through a whole night of imaging. Try your script with simulators first, stay near your equipment the first times, and only run scripts that you trust.
 
 ## What it does
 
@@ -136,7 +136,15 @@ The editor marks a missing `await`, also before your own `async` functions, thos
 
 ## State
 
-Version 0.11.6, built against NINA 3.2.0.9001. The automatic tests use NINA's real sequencer with simulated equipment. Up to version 0.6 it was also tested in NINA 3.2 with simulators, including meridian flips and autofocus. It has not been tried in NINA 3.3, or with a rotator.
+Version 0.11.6, a beta, built against NINA 3.2.0.9001.
+
+| | |
+| --- | --- |
+| Automatic tests, with NINA's real sequencer and fake equipment | Run for every version |
+| NINA 3.2 with simulators | Exposures, dithering, targets, autofocus, a meridian flip and parallel instructions (version 0.6 or earlier). Pausing with a snapshot (version 0.11.6) |
+| Real equipment | Very little: switches and flats |
+| A whole night of imaging | Not yet |
+| NINA 3.3, rotators | Not tried |
 
 Bug reports are welcome under [Issues](https://github.com/psantangeli/ninajs/issues). Pull requests may not be accepted.
 
