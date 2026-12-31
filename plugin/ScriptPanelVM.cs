@@ -259,6 +259,7 @@ public class ScriptPanelVM : DockableVM, IPromptHost {
     void IPromptHost.Say(string text) => Note(text);
     void IPromptHost.Report(ApplicationStatus s) => status.StatusUpdate(s);
     string? IPromptHost.Reserve() { if (NinaBusy) return "NINA is already running a sequence or an exposure"; camera.RegisterCaptureBlock(this); return null; }
+    CameraLease IPromptHost.Camera => new(camera, this);
     void IPromptHost.Release() => camera.ReleaseCaptureBlock(this);
     /// <summary>The same check and the same camera lock as NINA's own sequencer, so only one of them can run.</summary>
     bool NinaBusy => sequencer.Initialized && sequencer.IsAdvancedSequenceRunning() || !camera.IsFreeToCapture(this);
@@ -355,6 +356,7 @@ public class ScriptPanelVM : DockableVM, IPromptHost {
             var root = new SequenceRootContainer { Name = name, SequenceTitle = name }; var target = new TargetAreaContainer();
             root.Add(new StartAreaContainer()); root.Add(target); root.Add(new EndAreaContainer());
             var s = new ScriptContainer(profile) { Name = "JavaScript", ScriptFile = file, CatalogSource = CatalogSource };
+            s.Pausing.Camera = new(camera, this);
             target.Add(s); script = s; Monitor = s.Monitor;
             if (stepping) s.Pause();
             Logger.Info("JavaScript panel starts " + file);

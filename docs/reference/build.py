@@ -189,7 +189,10 @@ nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 <table class="p whole"><thead><tr><th>Button</th><th>What it does</th></tr></thead><tbody>{"".join(f"<tr><td>{a}</td><td>{rich(b)}</td></tr>" for a, b in buttons)}</tbody></table>
 <ul><li>Triggers do not run during a pause, not even a meridian flip. They are checked again after Resume. If the mount is tracking, do not stay paused close to the meridian.</li>
 <li>{rich("An instruction that takes several frames, such as [[TakeManyExposures]], finishes all of them before the pause. A `for` loop with [[TakeExposure]] pauses after the current frame.")}</li>
-<li>NINA keeps the camera reserved for the script during a pause, so you cannot take a snapshot.</li></ul>
+<li>The camera is free during a pause, for snapshots, focusing or plate solving. If NINA is still using it when you press Resume, the script waits until it is done.</li>
+<li>Resume puts back the filter that was in place before the pause. If that fails, the script pauses again and says so. Resume does not undo other changes, such as where the mount points, but the log says what changed.</li>
+<li>{rich("NINA counts a snapshot that you save, so [[DitherAfterExposures]] may dither once a few frames earlier or later than usual.")}</li>
+<li>The camera stays reserved if the script runs inside NINA's own sequence, or if the pause is inside a function given to a trigger or instruction.</li></ul>
 <h2 id="prompt">The prompt</h2>
 <p>The line under the log runs JavaScript as you type it. Everything in this document works there too.</p>
 {code("""const seconds = 5
@@ -220,7 +223,7 @@ nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees:
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css")).read()
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NINA JavaScript reference</title><style>{css}</style></head><body>
 <header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, the functions of the JavaScript plugin, the live values of the equipment, and access to files and the network.</p>
-<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11.4 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
+<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11.6 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
 <div class="tl">Contents</div><nav>{"".join(toc)}</nav>
 {basics}{panel}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
 {"".join(body)}<h1 id="shared">Shared values</h1><p>Settings that several elements use.</p>{"".join(shared(t) for t in T)}

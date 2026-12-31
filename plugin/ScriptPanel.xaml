@@ -54,7 +54,7 @@
                 <Button Margin="0,0,4,4" Command="{Binding NewCommand}" IsEnabled="{Binding CanEdit}" ToolTip="Write a new script"><TextBlock Style="{StaticResource Label}" Text="New" /></Button>
                 <Button Margin="0,0,10,4" Command="{Binding LoadCommand}" IsEnabled="{Binding CanLoad}" ToolTip="Choose a JavaScript file"><TextBlock Style="{StaticResource Label}" Text="Load…" /></Button>
                 <Button Margin="0,0,4,4" Command="{Binding RunCommand}" IsEnabled="{Binding CanRun}" ToolTip="Start the script, or carry on after a pause"><TextBlock Style="{StaticResource Label}" Text="{Binding RunText}" /></Button>
-                <Button Margin="0,0,4,4" Command="{Binding PauseCommand}" IsEnabled="{Binding CanPause}" ToolTip="Pause before the next instruction. The current one finishes first. Triggers, such as a meridian flip, do not run while paused."><TextBlock Style="{StaticResource Label}" Text="Pause" /></Button>
+                <Button Margin="0,0,4,4" Command="{Binding PauseCommand}" IsEnabled="{Binding CanPause}" ToolTip="Pause before the next instruction. The current one finishes first. The camera is then free for snapshots. Triggers, such as a meridian flip, do not run while paused."><TextBlock Style="{StaticResource Label}" Text="Pause" /></Button>
                 <Button Margin="0,0,4,4" Command="{Binding StepCommand}" IsEnabled="{Binding CanStep}" ToolTip="Run one NINA instruction, then pause"><TextBlock Style="{StaticResource Label}" Text="Step" /></Button>
                 <Button Margin="0,0,4,4" Command="{Binding SkipCommand}" IsEnabled="{Binding CanSkip}" ToolTip="End the current instruction and carry on with the script"><TextBlock Style="{StaticResource Label}" Text="Skip" /></Button>
                 <Button Margin="0,0,4,4" Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}" ToolTip="{Binding StopHint}"><TextBlock Style="{StaticResource Label}" Text="{Binding StopText}" /></Button>
@@ -82,7 +82,7 @@
                     </Border>
                     <TextBlock Style="{StaticResource Plain}" FontWeight="SemiBold" Text="{Binding Status.Headline}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status.Headline}" />
                 </DockPanel>
-                <TextBlock Style="{StaticResource Plain}" Margin="0,3,0,0" MinHeight="16" Text="{Binding Status.Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status.Detail}" />
+                <TextBlock Style="{StaticResource Plain}" Margin="0,3,0,0" MinHeight="16" Text="{Binding Status.Detail}" TextWrapping="Wrap" MaxHeight="50" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status.Detail}" />
                 <Grid Margin="0,3,0,0" Visibility="{Binding Status.HasProgress, Converter={StaticResource Visible}}">
                     <ProgressBar Height="16" Maximum="{Binding Status.Total, Mode=OneWay}" Value="{Binding Status.Done, Mode=OneWay}" Background="#33808080">
                         <ProgressBar.Template><ControlTemplate TargetType="ProgressBar">

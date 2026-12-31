@@ -34,6 +34,8 @@ public class Live {
         ("safetyMonitor", "safety monitor", typeof(SafetyMonitorInfo)), ("weather", "weather source", typeof(WeatherDataInfo)), ("switches", "switch device", typeof(SwitchInfo)) ];
 
     public Dictionary<string, Func<DeviceInfo?>> Devices { get; init; } = new();
+    /// <summary>Puts a filter back after a pause.</summary>
+    public Func<NINA.Core.Model.Equipment.FilterInfo, CancellationToken, Task<NINA.Core.Model.Equipment.FilterInfo?>> ChangeFilter { get; set; } = (_, _) => throw new InvalidOperationException("NINA's filter wheel was not found");
     public Func<IImageHistoryVM?> History { get; init; } = () => null;
     /// <summary>How long NINA may take to analyse and save an image.</summary>
     public TimeSpan Patience { get; init; } = TimeSpan.FromMinutes(3);
@@ -74,15 +76,15 @@ public class Live {
 
     // --- Images. NINA analyses and saves an image while the next instruction already runs, and fills in its history when that is done.
 
-    List<ImageHistoryPoint> All() {
+    internal List<ImageHistoryPoint> All() {
         var all = History()?.ImageHistory ?? throw new InvalidOperationException("NINA's image history was not found");
         for (var n = 0; ; n++) try { return all.ToList(); } catch (Exception e) when (n < 5 && e is ArgumentException or InvalidOperationException) { Thread.Sleep(5); } // another thread is adding one
     }
     static bool Done(ImageHistoryPoint p) => !string.IsNullOrEmpty(p.LocalPath);
 
-    public string Images() => Text(All().Where(Done).Select(Image).ToList());
-    public async Task<string> LastImage(CancellationToken stop) {
-        var p = All().LastOrDefault() ?? throw new InvalidOperationException("NINA has taken no light frame or snapshot yet");
+    public string Images(Func<ImageHistoryPoint, bool> skip) => Text(All().Where(p => Done(p) && !skip(p)).Select(Image).ToList());
+    public async Task<string> LastImage(CancellationToken stop, Func<ImageHistoryPoint, bool> skip) {
+        var p = All().LastOrDefault(p => !skip(p)) ?? throw new InvalidOperationException("NINA has taken no light frame or snapshot yet");
         if (!Done(p)) {
             for (var t = System.Diagnostics.Stopwatch.StartNew(); !Done(p); await Task.Delay(100, stop))
                 if (t.Elapsed > Patience) throw new TimeoutException($"NINA has not finished analysing and saving the last image after {Patience.TotalMinutes:0.#} minutes. Its log may say why");
@@ -176,6 +178,7 @@ public class Live {
         members.AppendLine("""
               /**
                * The last light frame or snapshot. NINA analyses and saves an image while the script goes on, so this waits until that is done.
+               * Snapshots that you take while the script is paused do not count.
                * ```
                * await nina.TakeExposure({ ExposureTime: 60 });
                * const image = await nina.lastImage();
@@ -183,7 +186,7 @@ public class Live {
                * ```
                */
               lastImage(): Promise<NinaImage>;
-              /** Every finished light frame and snapshot in NINA's image history, the oldest first. */
+              /** Every finished light frame and snapshot in NINA's image history, the oldest first. Without snapshots that you took while the script was paused. */
               images(): NinaImage[];
             """);
         return (members.ToString(), shapes.AppendLine(ImageShape).ToString());

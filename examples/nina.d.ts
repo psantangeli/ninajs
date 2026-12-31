@@ -68,6 +68,7 @@ interface Nina extends NinaInstructions {
   switchValue(name: (string & {})): number;
   /**
    * The last light frame or snapshot. NINA analyses and saves an image while the script goes on, so this waits until that is done.
+   * Snapshots that you take while the script is paused do not count.
    * ```
    * await nina.TakeExposure({ ExposureTime: 60 });
    * const image = await nina.lastImage();
@@ -75,7 +76,7 @@ interface Nina extends NinaInstructions {
    * ```
    */
   lastImage(): Promise<NinaImage>;
-  /** Every finished light frame and snapshot in NINA's image history, the oldest first. */
+  /** Every finished light frame and snapshot in NINA's image history, the oldest first. Without snapshots that you took while the script was paused. */
   images(): NinaImage[];
   /** Writes to the panel's history and to NINA's log. */
   log(...values: any[]): void;

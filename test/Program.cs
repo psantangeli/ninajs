@@ -19,7 +19,7 @@ using NINA.WPF.Base.Interfaces.Mediator;
 using NINA.WPF.Base.Interfaces.ViewModel;
 using NinaJs; using NinaJsNeighbor;
 
-if (args.Length > 0) { MakeFiles(args[0]); MakeRigProfile(args[0], "flip-test"); MakeRigProfile(args[0], "autofocus-test"); MakeRigProfile(args[0], "blocks-test"); return; }
+if (args.Length > 0) { MakeFiles(args[0]); MakeRigProfile(args[0], "flip-test"); MakeRigProfile(args[0], "autofocus-test"); MakeRigProfile(args[0], "blocks-test"); MakeRigProfile(args[0], "pause-test"); return; }
 
 // Real NINA 3.2 sequencer and instructions; only the equipment behind them is faked.
 var ev = new ConcurrentQueue<string>();
@@ -386,6 +386,12 @@ static void MakeRigProfile(string dir, string test) {
     p.PlateSolveSettings.ASTAPLocation = @"C:\Program Files\astap\astap.exe"; p.PlateSolveSettings.NumberOfAttempts = 2; p.PlateSolveSettings.ReattemptDelay = 0.2;
     p.ImageFileSettings.FilePath = @"C:\NINAJS-test-images";
     if (test == "blocks-test") p.ImageFileSettings.FilePattern = "$$TARGETNAME$$\\$$DATETIME$$_$$FRAMENR$$";
+    if (test == "pause-test") {
+        // A snapshot with another filter than the script's
+        flip = false; p.FilterWheelSettings.Id = "ASCOM.Simulator.FilterWheel"; p.ImageFileSettings.FilePath = @"C:\NINAJS-test\images"; p.ImageFileSettings.FilePattern = "$$DATETIME$$_$$FILTER$$_$$IMAGETYPE$$_$$EXPOSURETIME$$";
+        var names = new[] { "L", "Ha", "OIII" }.Select((n, i) => new NINA.Core.Model.Equipment.FilterInfo(n, 0, (short)i)).ToList(); names.ForEach(p.FilterWheelSettings.FilterWheelFilters.Add); p.SnapShotControlSettings.Filter = names[0];
+        p.SnapShotControlSettings.ExposureDuration = 25; p.SnapShotControlSettings.Save = true;
+    }
     if (flip) p.PluginSettings.SetValue(Guid.Parse("65CA9FD7-8984-4609-B206-86F3F9E8C19D"), "Type", "SKYSURVEY");
     p.PluginSettings.SetValue(Guid.Parse("5d1b8f0e-6c0f-4f0b-9a51-2f3c8a7e41d6"), "LastScript", $@"\\tsclient\NINAJS\{test}.js");
     using var f = File.Create(Path.Combine(dir, test + ".profile")); new System.Runtime.Serialization.DataContractSerializer(typeof(NINA.Profile.Profile)).WriteObject(f, p);

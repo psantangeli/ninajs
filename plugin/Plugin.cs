@@ -14,8 +14,8 @@ using NINA.WPF.Base.Interfaces.ViewModel;
 [assembly: AssemblyDescription(NinaJs.Description.Short)]
 [assembly: AssemblyMetadata("LongDescription", NinaJs.Description.Long)]
 [assembly: AssemblyCompany("psantangeli")]
-[assembly: AssemblyVersion("0.11.4.0")]
-[assembly: AssemblyFileVersion("0.11.4.0")]
+[assembly: AssemblyVersion("0.11.6.0")]
+[assembly: AssemblyFileVersion("0.11.6.0")]
 [assembly: AssemblyMetadata("MinimumApplicationVersion", "3.2.0.9001")]
 [assembly: AssemblyMetadata("License", "MPL-2.0")]
 [assembly: AssemblyMetadata("LicenseURL", "https://www.mozilla.org/en-US/MPL/2.0/")]
@@ -34,6 +34,7 @@ public class NinaJsPlugin : PluginBase {
         Live.Current = new Live {
             Devices = new() { ["camera"] = camera.GetInfo, ["mount"] = mount.GetInfo, ["focuser"] = focuser.GetInfo, ["filterWheel"] = wheel.GetInfo, ["guider"] = guider.GetInfo, ["rotator"] = rotator.GetInfo, ["dome"] = dome.GetInfo,
                 ["flatPanel"] = panel.GetInfo, ["safetyMonitor"] = safety.GetInfo, ["weather"] = weather.GetInfo, ["switches"] = switches.GetInfo },
+            ChangeFilter = async (f, stop) => await wheel.ChangeFilter(f, stop),
             History = () => history };
     }
     /// <summary>Templates.xaml shows them.</summary>

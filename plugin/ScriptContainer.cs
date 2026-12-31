@@ -64,15 +64,13 @@ public class ScriptContainer : SequentialContainer, IValidatable {
     /// <summary>Raised when any script starts, from the panel or inside a NINA sequence.</summary>
     public static event Action<ScriptContainer>? Started;
 
-    // Pausing holds the script before its next instruction. The running instruction always finishes.
-    readonly object gateLock = new();
-    TaskCompletionSource? gate;
-    internal bool GateClosed { get { lock (gateLock) return gate != null; } }
-    public void Pause() { lock (gateLock) gate ??= new(TaskCreationOptions.RunContinuationsAsynchronously); Monitor.Pausing(true); }
-    public void Resume() { lock (gateLock) { gate?.TrySetResult(); gate = null; } Monitor.Pausing(false); }
+    Pausing? pausing;
+    internal Pausing Pausing => pausing ??= new(Monitor, l => AddLog(l));
+    internal bool GateClosed => Pausing.IsClosed;
+    public void Pause() { Pausing.Close(); Monitor.Pausing(true); }
+    public void Resume() { Pausing.Open(); Monitor.Pausing(false); }
     /// <summary>Lets one instruction through and pauses again.</summary>
-    public void StepOnce() { lock (gateLock) { var g = gate; gate = new(TaskCreationOptions.RunContinuationsAsynchronously); g?.TrySetResult(); } }
-    internal Task WaitAtGate(CancellationToken t) { lock (gateLock) return gate?.Task.WaitAsync(t) ?? Task.CompletedTask; }
+    public void StepOnce() => Pausing.StepOnce();
 
     readonly List<ISequenceItem> items = new();
     /// <summary>The first running instruction. There are several only inside nina.parallel.</summary>
