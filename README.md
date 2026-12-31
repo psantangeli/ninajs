@@ -125,7 +125,8 @@ The editor marks a missing `await`, also before your own `async` functions, thos
 - The instruction that is running finishes first, so a 300 second exposure runs to its end. `nina.TakeManyExposures` is one instruction and takes all its frames. A `for` loop with `nina.TakeExposure` pauses after the current frame.
 - Triggers do not run while the script is paused, **not even a meridian flip**. They are checked again when you press Resume. If the mount is tracking, do not stay paused close to the meridian.
 - The camera is free while the script is paused, so you can take snapshots, focus or plate solve. If NINA is still using it when you press Resume, the script waits until it is done. The prompt is not free during a pause.
-- Resume does not undo what you change. If a snapshot changed the filter or you moved the mount, the script carries on that way. The log then says what changed during the pause.
+- Resume puts back the filter that was in place before the pause, because a snapshot can change it. If that fails, the script pauses again and says so.
+- Resume does not undo other changes. If you moved the mount or the focuser, the script carries on that way, and the log says what changed during the pause.
 - `nina.lastImage()` and `nina.images()` leave out the snapshots from a pause. NINA itself counts a snapshot that you save, so `DitherAfterExposures` may dither once a few frames earlier or later than usual.
 - Two cases keep the camera reserved during a pause: a script that runs as an instruction in NINA's own sequence, and a pause inside a function that you gave to a trigger or instruction.
 
@@ -135,7 +136,7 @@ The editor marks a missing `await`, also before your own `async` functions, thos
 
 ## State
 
-Version 0.11.5, built against NINA 3.2.0.9001. The automatic tests use NINA's real sequencer with simulated equipment. Up to version 0.6 it was also tested in NINA 3.2 with simulators, including meridian flips and autofocus. It has not been tried in NINA 3.3, or with a rotator.
+Version 0.11.6, built against NINA 3.2.0.9001. The automatic tests use NINA's real sequencer with simulated equipment. Up to version 0.6 it was also tested in NINA 3.2 with simulators, including meridian flips and autofocus. It has not been tried in NINA 3.3, or with a rotator.
 
 Bug reports are welcome under [Issues](https://github.com/psantangeli/ninajs/issues). Pull requests may not be accepted.
 

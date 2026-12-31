@@ -187,7 +187,8 @@ public class ScriptMonitor : BaseINPC {
         held = [(at, LineMark.Error)]; away = false; places.Clear(); followed = null; MarkAll(); Show(at); RaisePropertyChanged(nameof(Badge)); Headline = "Failed: " + FirstLine(message);
     });
 
-    internal void CameraFree() => Ui(() => { if (State == ScriptState.Paused) Detail = "Paused before this instruction. The camera is free for snapshots. Triggers do not run, and Resume does not undo what you change, such as the filter or where the mount points."; });
+    internal void CameraFree(string trouble) => Ui(() => { if (State == ScriptState.Paused) Detail = trouble != "" ? "Paused again. " + trouble : "Paused before this instruction. The camera is free for snapshots, and Resume puts the filter back. It does not undo other changes, such as where the mount points. Triggers do not run."; });
+    internal void FilterBack(string name) => Ui(() => { if (State != ScriptState.Stopping) Detail = $"Putting the filter back to {name}."; });
     internal void CameraBusy() => Ui(() => { if (State != ScriptState.Stopping) Detail = "Waiting for the camera. NINA is still using it, for example for a snapshot or live view."; });
 
     /// <summary>The block says which of several parallel branches moves on.</summary>

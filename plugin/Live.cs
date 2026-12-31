@@ -34,6 +34,8 @@ public class Live {
         ("safetyMonitor", "safety monitor", typeof(SafetyMonitorInfo)), ("weather", "weather source", typeof(WeatherDataInfo)), ("switches", "switch device", typeof(SwitchInfo)) ];
 
     public Dictionary<string, Func<DeviceInfo?>> Devices { get; init; } = new();
+    /// <summary>Puts a filter back after a pause.</summary>
+    public Func<NINA.Core.Model.Equipment.FilterInfo, CancellationToken, Task<NINA.Core.Model.Equipment.FilterInfo?>> ChangeFilter { get; set; } = (_, _) => throw new InvalidOperationException("NINA's filter wheel was not found");
     public Func<IImageHistoryVM?> History { get; init; } = () => null;
     /// <summary>How long NINA may take to analyse and save an image.</summary>
     public TimeSpan Patience { get; init; } = TimeSpan.FromMinutes(3);

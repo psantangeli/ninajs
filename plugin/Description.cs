@@ -37,7 +37,7 @@ await nina.target("M 42", { ra: "05:35:17.30", dec: "-05:23:28.0" }, async () =>
 
 - Meridian flips, autofocus and other triggers run only if the script adds them, with `nina.triggers`.
 - **Pause** waits for the current instruction to finish, and **Resume** carries on from there. After **Stop** a script starts again from the top.
-- During a pause the camera is free for snapshots, but no triggers run, not even a meridian flip. Resume does not undo what you change, such as the filter.
+- During a pause the camera is free for snapshots, but no triggers run, not even a meridian flip. Resume puts the filter back, but does not undo other changes, such as where the mount points.
 - Code given to `nina.atEnd` also runs after Stop or an error. Use it to warm the camera and park the mount.
 - Network and file access are off until you turn them on in the options above. Even without them a script controls your equipment, so only run scripts that you trust.
 """;
