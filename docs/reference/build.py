@@ -87,7 +87,7 @@ def build(pages):
     def toc_part(i, title, subs):
         return f'<div class="tp"><a class="t1" href="#{i}">{title}{pg(i)}</a>' + "".join(f'<a class="t2" href="#{a}"><span class="tn">{b}</span>{pg(a)}</a>' for a, b in subs) + "</div>"
     toc = [toc_part("basics", "Basics", [("calls", "Calling an element"), ("errors", "Errors"), ("everywhere", "Settings that every instruction has"), ("js", "What JavaScript can use")]),
-      toc_part("panel", "The panel", [("prompt", "The prompt"), ("follow", "Following a script"), ("framing", "Copy from Framing")]),
+      toc_part("panel", "The panel", [("pause", "Pause and Stop"), ("prompt", "The prompt"), ("follow", "Following a script"), ("framing", "Copy from Framing")]),
       toc_part("functions", "Functions of the plugin", [(ids[f[0]], f"<code>{f[0]}</code>") for f in F])]
     body = []
     for kind, i, title, intro in [(INS, "instructions", "Instructions", "Each is called as `await nina.Name({ ... })`."), (TRI, "triggers", "Triggers", "Each is added as `nina.triggers.Name({ ... })`, without `await`, and lasts until its block ends. See [[nina.triggers]]."), (CON, "conditions", "Conditions", "Each works in two places: `nina.conditions.Name({ ... })` for a loop, see [[nina.loopWhile]], and `nina.when.Name({ ... })` for a single question, see [[nina.when]].")]:
@@ -183,7 +183,13 @@ nina.triggers.AutofocusAfterExposures({ AfterExposures: 10 });''')}
 <li>{rich("`require` and `import` load `fs`, `fs/promises` and `path`, nothing else. For your own files, use [[include]].")}</li>
 <li>{rich("There is no `setTimeout`. Use [[WaitForTimeSpan]].")}</li></ul>'''
     keys = [("Enter", "Runs the command. If it is not finished, for example after an open brace, Enter adds a line."), ("Shift+Enter", "Adds a line."), ("Tab", "Completes names, settings, file names in `include` and switch names."), ("Up, Down", "Bring back earlier commands. The last 200 are kept, also when NINA is closed."), ("Esc", "Clears the line."), ("Ctrl+L", "Clears the log.")]
+    buttons = [("Pause", "Waits until the current instruction has finished, then holds the script."), ("Resume", "Carries on from the same place. While a script runs, the Start button is Resume."), ("Step", "Runs one instruction and pauses again."), ("Skip", "Ends the current instruction and goes on with the next."), ("Stop", "Ends the script. Functions given to [[nina.atEnd]] still run. Start then runs the script again from the top.")]
     panel = f'''<h1 id="panel">The panel</h1><p>The JavaScript tab on NINA's Imaging page. This chapter covers what matters for writing scripts and commands.</p>
+<h2 id="pause">Pause and Stop</h2>
+<table class="p whole"><thead><tr><th>Button</th><th>What it does</th></tr></thead><tbody>{"".join(f"<tr><td>{a}</td><td>{rich(b)}</td></tr>" for a, b in buttons)}</tbody></table>
+<ul><li>Triggers do not run during a pause, not even a meridian flip. They are checked again after Resume. If the mount is tracking, do not stay paused close to the meridian.</li>
+<li>{rich("An instruction that takes several frames, such as [[TakeManyExposures]], finishes all of them before the pause. A `for` loop with [[TakeExposure]] pauses after the current frame.")}</li>
+<li>NINA keeps the camera reserved for the script during a pause, so you cannot take a snapshot.</li></ul>
 <h2 id="prompt">The prompt</h2>
 <p>The line under the log runs JavaScript as you type it. Everything in this document works there too.</p>
 {code("""const seconds = 5
@@ -214,7 +220,7 @@ nina.when.AboveHorizonCondition({ Data: { Coordinates: { RAHours: 5, DecDegrees:
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css")).read()
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NINA JavaScript reference</title><style>{css}</style></head><body>
 <header><div class="title">NINA JavaScript reference</div><p>Every built-in instruction, trigger and condition of NINA's advanced sequencer, the functions of the JavaScript plugin, the live values of the equipment, and access to files and the network.</p>
-<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11.2 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
+<p class="fine">For NINA 3.2.0.9001 and JavaScript plugin 0.11.4 &nbsp;·&nbsp; 30 December 2026 &nbsp;·&nbsp; Elements from other plugins are not included. {rich("[[nina.list]]")} shows theirs.</p></header>
 <div class="tl">Contents</div><nav>{"".join(toc)}</nav>
 {basics}{panel}<h1 id="functions">Functions of the plugin</h1>{"".join(func(f) for f in F)}
 {"".join(body)}<h1 id="shared">Shared values</h1><p>Settings that several elements use.</p>{"".join(shared(t) for t in T)}
